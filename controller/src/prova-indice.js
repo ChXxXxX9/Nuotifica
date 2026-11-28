@@ -343,7 +343,7 @@ function tre(f) {
   };
 }
 
-/* ---------- E: correzione delle gare tarata sul rapporto M2 ---------- */
+/* ---------- rapporto M2 ---------- */
 
 /** Rapporti M2 di un insieme di record: quota di "gara migliore" / quota di prestazioni. */
 export function rapportiM2(insieme, punteggio) {
@@ -372,6 +372,19 @@ export function rapportiM2(insieme, punteggio) {
   return esito;
 }
 
+/* ---------- bozza 3.2: correzione delle gare per livello ---------- */
+
+const MIN_PRESTAZIONI = 300;
+const vicineFasce = (fa) => {
+  const i = FASCE.indexOf(fa);
+  return FASCE.map((f, j) => [f, Math.abs(i - j)]).filter(([, d]) => d > 0).sort((p, q) => p[1] - q[1]).map(([f]) => f);
+};
+const pesoLivello = (x, lm, la) => (la > lm ? Math.min(1, Math.max(0, (x - lm) / (la - lm))) : 0);
+const media10 = (xs) => {
+  const s = [...xs].sort((p, q) => q - p).slice(0, 10);
+  return s.length ? media(s) : null;
+};
+
 /* ---------- tutto insieme ---------- */
 
 export function calcolaTutto(atleti, log = () => {}) {
@@ -379,7 +392,7 @@ export function calcolaTutto(atleti, log = () => {}) {
   const esistenti = [...new Set(record.map((r) => r.st))].sort((p, q) => p - q);
   log(`Stagioni-atleta: ${record.length} (da Categoria ${record.filter((r) => r.cat).length}).`);
 
-  // K (bozza 2) per sesso e fascia, Esordienti compresi; D = parte "vasca" della K.
+  // K (mediana ripetuta) per sesso e fascia, Esordienti compresi; D = parte "vasca" della K.
   const { K, info: infoK } = calcolaK(record);
   const D = new Map();
   for (const [chiave, m] of K) {
@@ -390,50 +403,35 @@ export function calcolaTutto(atleti, log = () => {}) {
     }
   }
   const dDi = (sx, eta, c) => D.get(`${sx}|${fascia(sx, eta)}|${c}`)?.d ?? 0;
-
-  // Punteggi per gara di ogni record: bozza 2 (PF = P − K) e bozza 3.1 (P' = P − D), la vasca migliore.
   for (const r of record) {
-    const kk = K.get(`${r.a.sx}|${fascia(r.a.sx, r.eta)}`);
-    r.pf2 = new Map();
     r.pp = new Map();
     r.pRaw = new Map();
     for (const [c, g] of r.gare) {
-      let m2 = null;
       let m3 = null;
       let mr = null;
       for (const v of [25, 50]) {
         if (!g[v]?.pN) continue;
-        const x2 = g[v].pN - (kk?.get(`${c}|${v}`)?.k ?? 0);
         const x3 = g[v].pN - (v === 25 ? dDi(r.a.sx, r.eta, c) : 0);
-        if (m2 == null || x2 > m2) m2 = x2;
         if (m3 == null || x3 > m3) m3 = x3;
         if (mr == null || g[v].pN > mr) mr = g[v].pN;
       }
-      if (m2 != null && r.cat) r.pf2.set(c, m2);
       if (m3 != null) r.pp.set(c, m3);
       if (mr != null) r.pRaw.set(c, mr);
     }
   }
 
-  // Bozza 2: R con S−1, S, S+1, solo Categoria, dai 13 anni.
-  const cat = record.filter((r) => r.cat);
-  const primi2 = primiPerEta(cat, (r) => r.pf2, 13, 30);
-  const { rif: rif2, daStagione: daStagione2 } = riferimentiTutte(cat, primi2, esistenti, { etaMin: 13, etaMax: 30, finestra: finestra2 });
-
-  // Bozza 3.1: R con S−2, S−1, S, tutte le età dai 9 anni, punteggi P'.
+  // Riferimenti per età (uguali per 3.1 e 3.2): S−2, S−1, S, tutte le età dai 9 anni, punteggi P'.
   const primi3 = primiPerEta(record, (r) => r.pp, 9, 30);
-  const { rif: rif3, daStagione: daStagione3, conta: conta3 } = riferimentiTutte(record, primi3, esistenti, { etaMin: 9, etaMax: 30, finestra: finestra3 });
+  const { rif: rif3, daStagione: daStagione3 } = riferimentiTutte(record, primi3, esistenti, { etaMin: 9, etaMax: 30, finestra: finestra3 });
 
-  // E: partenza metà della K in vasca da 50, poi taratura sul rapporto M2 (ultime 3 stagioni concluse,
-  // atleti con almeno 3 gare), per sesso e fascia.
-  const E = new Map();
-  const taratura = {};
+  /* ----- bozza 3.1 (come nella prova 2) ----- */
+  const E31 = new Map();
+  const taratura31 = {};
   for (const sx of ['M', 'F']) {
     for (const fa of FASCE) {
       const chiave = `${sx}|${fa}`;
       const kk = K.get(chiave);
       const e = new Map(GARE.map((c) => [c, (kk?.get(`${c}|50`)?.k ?? kk?.get(`${c}|25`)?.k ?? 0) / 2]));
-      const partenza = new Map(e);
       const gruppo = record.filter((r) => STAGIONI_TARATURA.includes(r.st) && r.a.sx === sx && fascia(sx, r.eta) === fa && r.pp.size >= 3);
       const base = gruppo.map((r) => [r, [...r.pp].map(([c, x]) => [c, x + bonusEta(rif3.get(r.st), sx, c, r.eta)])]);
       let giro = 0;
@@ -446,23 +444,13 @@ export function calcolaTutto(atleti, log = () => {}) {
         const rif = e.get(RIF);
         for (const c of GARE) e.set(c, e.get(c) - rif);
       }
-      E.set(chiave, e);
-      taratura[chiave] = {
-        atleti: gruppo.length,
-        giri: giro,
-        convergente: [...rapporti].filter(([, y]) => y.prestazioni >= 30).every(([, y]) => y.rapporto >= 0.9 && y.rapporto <= 1.1),
-        rapporti: Object.fromEntries([...rapporti].map(([c, y]) => [c, { rapporto: arrotonda(y.rapporto, 2), prestazioni: y.prestazioni }])),
-        partenza: Object.fromEntries([...partenza].map(([c, x]) => [c, arrotonda(x)])),
-      };
+      E31.set(chiave, e);
+      taratura31[chiave] = { atleti: gruppo.length, giri: giro };
     }
   }
-  const eDi = (sx, eta, c) => E.get(`${sx}|${fascia(sx, eta)}`)?.get(c) ?? 0;
-
-  // Z: correzione d'epoca verso il 2024/25.
+  const e31 = (sx, eta, c) => E31.get(`${sx}|${fascia(sx, eta)}`)?.get(c) ?? 0;
   const radulti = (s, sx, c) => rif3.get(s)?.get(`${sx}|${c}`)?.adulti ?? null;
-  const Z = new Map();
-  const fonteZ = new Map();
-  const propri = new Map(); // costumoni: migliori adulti della stagione stessa
+  const propri = new Map();
   for (const s of COSTUMONI) {
     for (const sx of ['M', 'F']) {
       for (const c of GARE) {
@@ -482,63 +470,222 @@ export function calcolaTutto(atleti, log = () => {}) {
       }
     }
   }
-  const stagioniZ = esistenti.filter((s) => s <= IN_CORSO);
-  for (const s of stagioniZ) {
+  const Z31 = new Map();
+  for (const s of esistenti) {
     for (const sx of ['M', 'F']) {
       for (const c of GARE) {
         const rb = radulti(BASE, sx, c);
-        let rs;
-        let fonte;
-        if (s < PRIMA_EPOCA) {
-          rs = radulti(PRIMA_EPOCA, sx, c);
-          fonte = 'Z del 2004/05';
-        } else if (propri.has(`${s}|${sx}|${c}`)) {
-          rs = propri.get(`${s}|${sx}|${c}`);
-          fonte = 'migliori adulti della stagione';
-        } else {
-          rs = radulti(s, sx, c);
-          fonte = s === IN_CORSO ? 'riferimenti 2025/26' : daStagione3[s] ? `riferimenti ${daStagione3[s]}` : 'riferimenti della stagione';
-        }
-        Z.set(`${s}|${sx}|${c}`, rb != null && rs != null ? rb - rs : 0);
-        fonteZ.set(`${s}|${sx}|${c}`, { fonte, radulti: rs });
+        const rs = s < PRIMA_EPOCA ? radulti(PRIMA_EPOCA, sx, c) : propri.get(`${s}|${sx}|${c}`) ?? radulti(s, sx, c);
+        Z31.set(`${s}|${sx}|${c}`, rb != null && rs != null ? rb - rs : 0);
       }
     }
   }
-  const zDi = (s, sx, c) => Z.get(`${s}|${sx}|${c}`) ?? 0;
-
-  // S: allineamento delle femmine (stagione base, fascia 18 e oltre).
-  const compS = [];
-  for (const c of GARE) {
+  const S31 = media(GARE.map((c) => {
     const m = radulti(BASE, 'M', c);
     const f = radulti(BASE, 'F', c);
-    if (m == null || f == null) continue;
-    const em = E.get('M|18 e oltre').get(c);
-    const ef = E.get('F|18 e oltre').get(c);
-    compS.push({
-      c, m, em, f, ef, diff: (m - em) - (f - ef),
-    });
-  }
-  const S = media(compS.map((x) => x.diff));
+    return m == null || f == null ? null : (m - E31.get('M|18 e oltre').get(c)) - (f - E31.get('F|18 e oltre').get(c));
+  }).filter((x) => x != null));
+  const punteggi31 = (r, { quota = QUOTA, conZ = true, conS = true } = {}) => [...r.pp].map(([c, x]) => [c,
+    x + bonusEta(rif3.get(r.st), r.a.sx, c, r.eta, quota) - e31(r.a.sx, r.eta, c)
+      + (conZ ? Z31.get(`${r.st}|${r.a.sx}|${c}`) ?? 0 : 0) + (conS && r.a.sx === 'F' ? S31 : 0)]);
 
-  // Punteggi e indici della bozza 3.1.
-  const punteggi3 = (r, { quota = QUOTA, conZ = true, conBonus = true } = {}) => [...r.pp].map(([c, x]) => [c,
-    x + (conBonus ? bonusEta(rif3.get(r.st), r.a.sx, c, r.eta, quota) : 0) - eDi(r.a.sx, r.eta, c)
-      + (conZ ? zDi(r.st, r.a.sx, c) : 0) + (r.a.sx === 'F' ? S : 0)]);
-  const indice3 = (r, opz) => tre(punteggi3(r, opz));
-  const punteggi2 = (r) => [...r.pf2].map(([c, x]) => [c, x + bonusEta(rif2.get(r.st), r.a.sx, c, r.eta)]);
-  const indice2 = (r) => (r.cat ? tre(punteggi2(r)) : null);
+  /* ----- bozza 3.2 ----- */
+  // Passo 4: Z per stagione e sesso, dai 3 migliori adulti (18 e oltre) di ogni gara.
+  const T3 = new Map(); // "st|sx|c" -> { t3, adulti }
+  {
+    const tab = new Map();
+    for (const r of record) {
+      if (r.eta < 18 || r.st > ULTIMA_CONCLUSA) continue;
+      for (const [c, x] of r.pp) {
+        const k = `${r.st}|${r.a.sx}|${c}`;
+        if (!tab.has(k)) tab.set(k, { n: 0, top: [] });
+        const t = tab.get(k);
+        t.n++;
+        t.top.push(x);
+        if (t.top.length > 3) {
+          t.top.sort((p, q) => q - p);
+          t.top.length = 3;
+        }
+      }
+    }
+    for (const [k, t] of tab) T3.set(k, { t3: t.top.length >= 3 ? media(t.top) : null, adulti: t.n });
+  }
+  const livelloOggi = new Map();
+  for (const sx of ['M', 'F']) {
+    for (const c of GARE) {
+      const xs = STAGIONI.map((s) => T3.get(`${s}|${sx}|${c}`)?.t3).filter((x) => x != null);
+      if (xs.length) livelloOggi.set(`${sx}|${c}`, media(xs));
+    }
+  }
+  const zGrezza = new Map();
+  const dettaglioZ = [];
+  const concl = concluse(esistenti);
+  for (const s of concl) {
+    for (const sx of ['M', 'F']) {
+      const diff = [];
+      for (const c of GARE) {
+        const t = T3.get(`${s}|${sx}|${c}`);
+        const o = livelloOggi.get(`${sx}|${c}`);
+        const usata = t && t.adulti >= 10 && t.t3 != null && o != null;
+        if (usata) diff.push(o - t.t3);
+        dettaglioZ.push({
+          s, sx, c, adulti: t?.adulti ?? 0, t3: t?.t3 ?? null, oggi: o ?? null, differenza: usata ? o - t.t3 : null,
+        });
+      }
+      if (diff.length) zGrezza.set(`${s}|${sx}`, { z: mediana(diff), gare: diff.length });
+    }
+  }
+  const Z32 = new Map();
+  for (const s of concl) {
+    for (const sx of ['M', 'F']) {
+      const xs = [s - 1, s, s + 1].map((y) => zGrezza.get(`${y}|${sx}`)?.z).filter((x) => x != null);
+      if (xs.length) Z32.set(`${s}|${sx}`, media(xs));
+    }
+  }
+  for (const s of concl) for (const sx of ['M', 'F']) if (s < PRIMA_EPOCA) Z32.set(`${s}|${sx}`, Z32.get(`${PRIMA_EPOCA}|${sx}`) ?? 0);
+  for (const sx of ['M', 'F']) Z32.set(`${IN_CORSO}|${sx}`, Z32.get(`${ULTIMA_CONCLUSA}|${sx}`) ?? 0);
+  const z32 = (s, sx) => Z32.get(`${s}|${sx}`) ?? 0;
+
+  // Punteggio prima della correzione delle gare: x = P' + bonus + Z.
+  const xDi = (r, c, p, quota = QUOTA, conZ = true) => p + bonusEta(rif3.get(r.st), r.a.sx, c, r.eta, quota) + (conZ ? z32(r.st, r.a.sx) : 0);
+
+  // Passo 5: L medio, L alto, E alta ed E media per sesso e fascia (ultime 3 stagioni concluse).
+  const par = new Map(); // "sx|fascia|c" -> { lm, la, ea, em, n, tarata, da }
+  const taratura32 = {};
+  const gruppi = new Map();
+  for (const sx of ['M', 'F']) {
+    for (const fa of FASCE) {
+      const gruppo = record.filter((r) => STAGIONI_TARATURA.includes(r.st) && r.a.sx === sx && fascia(sx, r.eta) === fa);
+      gruppi.set(`${sx}|${fa}`, gruppo);
+      for (const c of GARE) {
+        const xs = [];
+        const perStagione = new Map();
+        for (const r of gruppo) {
+          const p = r.pp.get(c);
+          if (p == null) continue;
+          const x = xDi(r, c, p);
+          xs.push(x);
+          if (!perStagione.has(r.st)) perStagione.set(r.st, []);
+          perStagione.get(r.st).push(x);
+        }
+        if (!xs.length) continue;
+        const la = media([...perStagione.values()].map(media10));
+        par.set(`${sx}|${fa}|${c}`, {
+          lm: mediana(xs), la, n: xs.length, tarata: xs.length >= MIN_PRESTAZIONI,
+        });
+      }
+    }
+  }
+  for (const sx of ['M', 'F']) {
+    for (const fa of FASCE) {
+      const chiave = `${sx}|${fa}`;
+      const buone = GARE.filter((c) => par.get(`${chiave}|${c}`)?.tarata);
+      const pesi = new Map(buone.map((c) => [c, par.get(`${chiave}|${c}`).n]));
+      const pesata = (f) => buone.reduce((t, c) => t + f(c) * pesi.get(c), 0) / buone.reduce((t, c) => t + pesi.get(c), 0);
+      const laMedio = pesata((c) => par.get(`${chiave}|${c}`).la);
+      for (const c of buone) par.get(`${chiave}|${c}`).ea = par.get(`${chiave}|${c}`).la - laMedio;
+      // Partenza di E media: metà della K in vasca da 50, con media pesata 0.
+      const kk = K.get(chiave);
+      const em = new Map(buone.map((c) => [c, (kk?.get(`${c}|50`)?.k ?? kk?.get(`${c}|25`)?.k ?? 0) / 2]));
+      const centra = () => {
+        const m = pesata((c) => em.get(c));
+        for (const c of buone) em.set(c, em.get(c) - m);
+      };
+      centra();
+      const gruppo = gruppi.get(chiave).filter((r) => [...r.pp.keys()].filter((c) => buone.includes(c)).length >= 3);
+      const xs = gruppo.map((r) => [r, [...r.pp].filter(([c]) => buone.includes(c)).map(([c, p]) => [c, xDi(r, c, p)])]);
+      const passo = new Map(buone.map((c) => [c, 1]));
+      const segno = new Map();
+      let giro = 0;
+      let rapporti = null;
+      let convergente = false;
+      for (; giro <= 100; giro++) {
+        rapporti = rapportiM2(xs, ([, f]) => f.map(([c, x]) => {
+          const p = par.get(`${chiave}|${c}`);
+          const w = pesoLivello(x, p.lm, p.la);
+          return [c, x - ((1 - w) * em.get(c) + w * p.ea)];
+        }));
+        convergente = [...rapporti].every(([, y]) => y.rapporto >= 0.9 && y.rapporto <= 1.1);
+        if (convergente || giro === 100) break;
+        for (const [c, y] of rapporti) {
+          const l = Math.log(Math.min(5, Math.max(0.1, y.rapporto)));
+          const sg = Math.sign(l);
+          if (segno.has(c) && sg && segno.get(c) && sg !== segno.get(c)) passo.set(c, passo.get(c) / 2);
+          if (sg) segno.set(c, sg);
+          em.set(c, em.get(c) + 20 * passo.get(c) * l);
+        }
+        centra();
+      }
+      for (const c of buone) par.get(`${chiave}|${c}`).em = em.get(c);
+      taratura32[chiave] = {
+        atleti: gruppo.length,
+        giri: giro,
+        convergente,
+        rapporti: Object.fromEntries([...rapporti].map(([c, y]) => [c, { rapporto: arrotonda(y.rapporto, 2), prestazioni: y.prestazioni }])),
+        nonTarate: GARE.filter((c) => !buone.includes(c)),
+      };
+    }
+  }
+  // Gare con meno di 300 prestazioni: E media, E alta e livelli della fascia vicina (stesso sesso, stessa gara).
+  for (const sx of ['M', 'F']) {
+    for (const fa of FASCE) {
+      for (const c of GARE) {
+        const k = `${sx}|${fa}|${c}`;
+        if (par.get(k)?.tarata) continue;
+        const v = vicineFasce(fa).find((f) => par.get(`${sx}|${f}|${c}`)?.tarata);
+        const n = par.get(k)?.n ?? 0;
+        if (v) {
+          const q = par.get(`${sx}|${v}|${c}`);
+          par.set(k, {
+            lm: q.lm, la: q.la, ea: q.ea, em: q.em, n, tarata: false, da: v,
+          });
+        } else {
+          par.set(k, {
+            lm: 0, la: 0, ea: 0, em: 0, n, tarata: false, da: 'nessuna',
+          });
+        }
+      }
+    }
+  }
+  const e32 = (sx, eta, c, x) => {
+    const p = par.get(`${sx}|${fascia(sx, eta)}|${c}`);
+    if (!p) return 0;
+    const w = pesoLivello(x, p.lm, p.la);
+    return (1 - w) * p.em + w * p.ea;
+  };
+  // Passo 6: S = media su tutte le gare di (L alto M − L alto F) nella fascia 18 e oltre, dopo la correzione.
+  const laCorretto = (sx, c) => {
+    const perStagione = new Map();
+    for (const r of gruppi.get(`${sx}|18 e oltre`)) {
+      const p = r.pp.get(c);
+      if (p == null) continue;
+      const x = xDi(r, c, p);
+      if (!perStagione.has(r.st)) perStagione.set(r.st, []);
+      perStagione.get(r.st).push(x - e32(sx, r.eta, c, x));
+    }
+    return perStagione.size ? media([...perStagione.values()].map(media10)) : null;
+  };
+  const compS32 = GARE.map((c) => ({ c, m: laCorretto('M', c), f: laCorretto('F', c) })).filter((x) => x.m != null && x.f != null);
+  for (const x of compS32) x.diff = x.m - x.f;
+  const S32 = media(compS32.map((x) => x.diff));
+
+  const punteggi32 = (r, { quota = QUOTA, conZ = true, conS = true, togliBonus = false } = {}) => [...r.pp].map(([c, p]) => {
+    const x = xDi(r, c, p, quota, conZ);
+    let f = x - e32(r.a.sx, r.eta, c, x);
+    if (togliBonus) f -= bonusEta(rif3.get(r.st), r.a.sx, c, r.eta, quota);
+    return [c, f + (conS && r.a.sx === 'F' ? S32 : 0)];
+  });
 
   const perChiave = new Map();
   for (const r of record) {
     r.oggi = indiceOggi(r);
-    r.b2 = indice2(r);
-    r.b3 = indice3(r);
+    r.b31 = tre(punteggi31(r));
+    r.b32 = tre(punteggi32(r));
     perChiave.set(`${r.a.k}|${r.st}`, r);
   }
-
-  const misurati = record.filter((r) => STAGIONI.includes(r.st) && r.cat && r.oggi && r.b2 && r.b3);
+  const misurati = record.filter((r) => STAGIONI.includes(r.st) && r.cat && r.oggi && r.b31 && r.b32);
   const ctx = {
-    record, perChiave, misurati, punteggi2, punteggi3, indice3, rif3, rif2, E, S, Z,
+    record, perChiave, misurati, punteggi31, punteggi32,
   };
   const misure = {
     M1: misuraM1(ctx),
@@ -547,30 +694,32 @@ export function calcolaTutto(atleti, log = () => {}) {
     M4: misuraM4(ctx),
     M5: misuraM5(ctx),
     M7: misuraM7(ctx),
-    M8: misuraM8(ctx, record, esistenti),
-    M9: misuraM9(ctx),
+    M8: misuraM8(ctx),
+    M9continuita: misuraM9continuita(ctx),
+    M9vecchia: misuraM9vecchia(ctx),
   };
   const lazio = listeLazio(ctx);
   return {
-    record, esistenti, K, infoK, D, E, taratura, rif2, rif3, daStagione2, daStagione3, conta3, Z, fonteZ, S, compS, misure, lazio,
+    record, esistenti, K, infoK, D, rif3, daStagione3, taratura31, S31, par, taratura32, T3, dettaglioZ, zGrezza, Z32, S32, compS32, misure, lazio,
   };
 }
 
 /* ---------- misure ---------- */
 
-const INDICI = [['oggi', 'Indice di oggi'], ['b2', 'Bozza 2'], ['b3', 'Bozza 3.1']];
+const INDICI = [['oggi', 'Indice di oggi'], ['b31', 'Bozza 3.1'], ['b32', 'Bozza 3.2']];
 const val = (r, chi) => r[chi]?.valore;
+const punteggiOggi = (r) => [...r.gare].map(([c, g]) => [c, Math.max(g[25]?.pV ?? 0, g[50]?.pV ?? 0)]).filter(([, p]) => p > 0);
 
-function concordanza(tempi, indici) {
+function concordanza(a, b) {
   let si = 0;
   let no = 0;
-  const n = tempi.length;
+  const n = a.length;
   for (let i = 0; i < n; i++) {
     for (let j = i + 1; j < n; j++) {
-      const dt = tempi[i] - tempi[j];
-      const di = indici[i] - indici[j];
-      if (!dt || !di) continue;
-      if ((dt < 0) === (di > 0)) si++;
+      const da = a[i] - a[j];
+      const db = b[i] - b[j];
+      if (!da || !db) continue;
+      if ((da > 0) === (db > 0)) si++;
       else no++;
     }
   }
@@ -584,15 +733,15 @@ export function misuraM1({ record, perChiave }) {
     for (const r of record) {
       if (!STAGIONI.includes(r.st) || !r.cat) continue;
       const p = perChiave.get(`${r.a.k}|${r.st - 1}`);
-      if (!p?.cat || !p.oggi || !p.b2?.completo || !p.b3?.completo) continue;
+      if (!p?.cat || !p.oggi || !p.b31?.completo || !p.b32?.completo) continue;
       for (const [c, g] of r.gare) {
         for (const v of [25, 50]) {
           if (!g[v]) continue;
           if (tipo === 'stessaManifestazione' && (!g[v].l || !g[v].d)) continue;
           const chiave = [r.st, r.a.sx, r.eta, c, v, ...(tipo === 'stessaManifestazione' ? [g[v].d, g[v].l] : [])].join('|');
-          if (!gruppi.has(chiave)) gruppi.set(chiave, { t: [], oggi: [], b2: [], b3: [] });
+          if (!gruppi.has(chiave)) gruppi.set(chiave, { t: [], oggi: [], b31: [], b32: [] });
           const x = gruppi.get(chiave);
-          x.t.push(g[v].t);
+          x.t.push(-g[v].t); // tempo più basso = meglio
           for (const [chi] of INDICI) x[chi].push(p[chi].valore);
         }
       }
@@ -611,18 +760,14 @@ export function misuraM1({ record, perChiave }) {
   return esito;
 }
 
-function quoteM2(insieme, chi, punteggiDi) {
+function quoteM2(insieme, punteggiDi) {
   const r = rapportiM2(insieme, punteggiDi);
   return Object.fromEntries(GARE.map((c) => [c, arrotonda(r.get(c)?.rapporto, 2)]));
 }
 
-export function misuraM2({ misurati, punteggi2, punteggi3 }) {
-  const pop = misurati.filter((r) => r.b3.completo);
-  const punteggiDi = {
-    oggi: (r) => [...r.gare].map(([c, g]) => [c, Math.max(g[25]?.pV ?? 0, g[50]?.pV ?? 0)]).filter(([, p]) => p > 0),
-    b2: punteggi2,
-    b3: (r) => punteggi3(r),
-  };
+export function misuraM2({ misurati, punteggi31, punteggi32 }) {
+  const pop = misurati.filter((r) => r.b32.completo);
+  const punteggiDi = { oggi: punteggiOggi, b31: (r) => punteggi31(r), b32: (r) => punteggi32(r) };
   const primiSquadra = (chi) => {
     const per = new Map();
     for (const r of pop) {
@@ -635,11 +780,16 @@ export function misuraM2({ misurati, punteggi2, punteggi3 }) {
   const esito = { atleti: pop.length };
   for (const [chi] of INDICI) {
     esito[chi] = {
-      tutti: quoteM2(pop, chi, punteggiDi[chi]),
-      maschi: quoteM2(pop.filter((r) => r.a.sx === 'M'), chi, punteggiDi[chi]),
-      femmine: quoteM2(pop.filter((r) => r.a.sx === 'F'), chi, punteggiDi[chi]),
-      primi10Squadre: quoteM2(primiSquadra(chi), chi, punteggiDi[chi]),
+      tutti: quoteM2(pop, punteggiDi[chi]),
+      maschi: quoteM2(pop.filter((r) => r.a.sx === 'M'), punteggiDi[chi]),
+      femmine: quoteM2(pop.filter((r) => r.a.sx === 'F'), punteggiDi[chi]),
+      primi10Squadre: quoteM2(primiSquadra(chi), punteggiDi[chi]),
     };
+    for (const sx of ['M', 'F']) {
+      for (const fa of FASCE.slice(1)) {
+        esito[chi][`${sx} ${fa}`] = quoteM2(pop.filter((r) => r.a.sx === sx && fascia(sx, r.eta) === fa), punteggiDi[chi]);
+      }
+    }
   }
   return esito;
 }
@@ -672,12 +822,12 @@ function m3Di(pop, valore) {
   return esito;
 }
 
-export function misuraM3({ misurati, indice3 }) {
-  const pop = misurati.filter((r) => r.b3.completo);
+export function misuraM3({ misurati, punteggi32 }) {
+  const pop = misurati.filter((r) => r.b32.completo);
   const esito = Object.fromEntries(INDICI.map(([chi]) => [chi, m3Di(pop, (r) => val(r, chi))]));
   for (const q of [0.5, 1]) {
-    const cache = new Map(pop.map((r) => [r, indice3(r, { quota: q }).valore]));
-    esito[`b3 bonus ${q}`] = m3Di(pop, (r) => cache.get(r));
+    const cache = new Map(pop.map((r) => [r, tre(punteggi32(r, { quota: q })).valore]));
+    esito[`b32 bonus ${q}`] = m3Di(pop, (r) => cache.get(r));
   }
   return esito;
 }
@@ -713,9 +863,9 @@ export function misuraM4({ record, perChiave }) {
   for (const st of [STAGIONI[0] - 1, ...STAGIONI.slice(0, -1)]) {
     const coppie = [];
     for (const r of record) {
-      if (r.st !== st || !r.cat || !r.b3?.completo) continue;
+      if (r.st !== st || !r.cat || !r.b32?.completo) continue;
       const b = perChiave.get(`${r.a.k}|${st + 1}`);
-      if (b?.cat && b.b3?.completo && r.b2?.completo && b.b2?.completo) coppie.push([r, b]);
+      if (b?.cat && b.b32?.completo) coppie.push([r, b]);
     }
     const riga = { atleti: coppie.length };
     const gruppi = new Map();
@@ -734,10 +884,7 @@ export function misuraM4({ record, perChiave }) {
         somma += c * xs.length;
         n += xs.length;
       }
-      riga[chi] = {
-        allaPariEta: arrotonda(somma / n, 3),
-        tutti: arrotonda(pearson(coppie.map(([a]) => val(a, chi)), coppie.map(([, b]) => val(b, chi))), 3),
-      };
+      riga[chi] = { allaPariEta: arrotonda(somma / n, 3) };
     }
     esito[`${st}→${st + 1}`] = riga;
   }
@@ -745,7 +892,7 @@ export function misuraM4({ record, perChiave }) {
 }
 
 export function misuraM5({ misurati }) {
-  const pop = misurati.filter((r) => r.b3.completo);
+  const pop = misurati.filter((r) => r.b32.completo);
   const esito = { vasca: {}, sesso: {} };
   const solo = (v) => pop.filter((r) => [...r.gare.values()].every((g) => g[v] && !g[v === 25 ? 50 : 25]));
   const s25 = solo(25);
@@ -775,23 +922,23 @@ export function misuraM5({ misurati }) {
         }
       });
     }
-    esito.sesso[chi] = { quotaFemmineTutti: arrotonda((100 * nf) / n), quotaFemminePrimo10: arrotonda((100 * pf) / p), rapporto: arrotonda(pf / p / (nf / n), 2) };
+    esito.sesso[chi] = { rapporto: arrotonda(pf / p / (nf / n), 2) };
   }
   return esito;
 }
 
 /** M7: l'indice da ragazzi (2015/16-2019/20) prevede la forza da adulto (20 anni M, 19 F, senza bonus)? */
-export function misuraM7({ record, perChiave, punteggi3 }) {
+export function misuraM7({ record, perChiave, punteggi31, punteggi32 }) {
   const varianti = {
     oggi: (r) => r.oggi.valore,
-    'senza bonus': (r) => tre(punteggi3(r, { conBonus: false })).valore,
-    'bonus 0,5': (r) => tre(punteggi3(r, { quota: 0.5 })).valore,
-    'bonus 0,75': (r) => tre(punteggi3(r, { quota: 0.75 })).valore,
-    'bonus 1': (r) => tre(punteggi3(r, { quota: 1 })).valore,
+    'b31 bonus 0,75': (r) => r.b31.valore,
+    'b32 senza bonus': (r) => tre(punteggi32(r, { quota: 0 })).valore,
+    'b32 bonus 0,5': (r) => tre(punteggi32(r, { quota: 0.5 })).valore,
+    'b32 bonus 0,75': (r) => r.b32.valore,
+    'b32 bonus 1': (r) => tre(punteggi32(r, { quota: 1 })).valore,
   };
   const esito = {};
-  let tot = 0;
-  const pesati = Object.fromEntries(Object.keys(varianti).map((k) => [k, 0]));
+  const tot = { n: 0, sp: Object.fromEntries(Object.keys(varianti).map((k) => [k, 0])), si: Object.fromEntries(Object.keys(varianti).map((k) => [k, 0])), no: Object.fromEntries(Object.keys(varianti).map((k) => [k, 0])) };
   for (const sx of ['M', 'F']) {
     const [da, a, adulta] = sx === 'M' ? [14, 17, 20] : [13, 16, 19];
     const punti = [];
@@ -799,57 +946,106 @@ export function misuraM7({ record, perChiave, punteggi3 }) {
       if (r.a.sx !== sx || r.st < 2015 || r.st > 2019 || r.eta < da || r.eta > a || !r.cat || r.pp.size < 3) continue;
       const adulto = perChiave.get(`${r.a.k}|${r.a.y + adulta - 1}`);
       if (!adulto || adulto.pp.size < 3 || adulto.st > ULTIMA_CONCLUSA) continue;
-      punti.push([r, tre(punteggi3(adulto, { conBonus: false })).valore]);
+      punti.push([r, tre(punteggi32(adulto, { togliBonus: true, conS: false })).valore]);
     }
     esito[sx] = { atletiStagione: punti.length, atleti: new Set(punti.map(([r]) => r.a.k)).size };
     const y = punti.map(([, f]) => f);
     for (const [nome, fn] of Object.entries(varianti)) {
-      const c = spearman(punti.map(([r]) => fn(r)), y);
-      esito[sx][nome] = arrotonda(c, 3);
-      pesati[nome] += c * punti.length;
+      const x = punti.map(([r]) => fn(r));
+      const c = spearman(x, y);
+      const [si, no] = concordanza(x, y);
+      esito[sx][nome] = { spearman: arrotonda(c, 3), coppieIndovinate: arrotonda((100 * si) / (si + no)) };
+      tot.sp[nome] += c * punti.length;
+      tot.si[nome] += si;
+      tot.no[nome] += no;
     }
-    // Per età, solo bonus 0,75 e senza bonus: dove pesa di più il bonus.
-    esito[sx].perEta = {};
-    for (let e = da; e <= a; e++) {
-      const xs = punti.filter(([r]) => r.eta === e);
-      esito[sx].perEta[e] = {
-        atleti: xs.length,
-        oggi: arrotonda(spearman(xs.map(([r]) => varianti.oggi(r)), xs.map(([, f]) => f)), 3),
-        'bonus 0,75': arrotonda(spearman(xs.map(([r]) => varianti['bonus 0,75'](r)), xs.map(([, f]) => f)), 3),
-      };
-    }
-    tot += punti.length;
+    tot.n += punti.length;
   }
-  esito.insieme = Object.fromEntries(Object.entries(pesati).map(([k, v]) => [k, arrotonda(v / tot, 3)]));
+  esito.insieme = Object.fromEntries(Object.keys(varianti).map((k) => [k, { spearman: arrotonda(tot.sp[k] / tot.n, 3), coppieIndovinate: arrotonda((100 * tot.si[k]) / (tot.si[k] + tot.no[k])) }]));
   return esito;
 }
 
-/** M8: livello dei primi 10 adulti di ogni gara nella stagione base, per i tre indici. */
-export function misuraM8({ rif3, rif2, E }, record, esistenti) {
-  const primiRaw = primiPerEta(record.filter((r) => r.st >= BASE - 2 && r.st <= BASE), (r) => r.pRaw, 9, 30);
-  const rifRaw = riferimenti(BASE, primiRaw, esistenti, { etaMin: 9, etaMax: 30, finestra: finestra3 });
+/** M8: per ogni gara, livello dei primi 10 adulti (18 e oltre) dopo la correzione, media 2023/24-2025/26. */
+export function misuraM8({ record, punteggi31, punteggi32 }) {
+  const di = {
+    oggi: punteggiOggi,
+    b31: (r) => punteggi31(r, { conS: false }),
+    b32: (r) => punteggi32(r, { conS: false }),
+  };
   const esito = {};
   for (const sx of ['M', 'F']) {
+    const adulti = record.filter((r) => r.a.sx === sx && r.eta >= 18 && STAGIONI.includes(r.st));
     const righe = {};
-    for (const c of GARE) {
-      const oggi = rifRaw.get(`${sx}|${c}`)?.adulti;
-      const b2 = rif2.get(BASE)?.get(`${sx}|${c}`)?.adulti;
-      const r3 = rif3.get(BASE)?.get(`${sx}|${c}`)?.adulti;
-      const b3 = r3 == null ? null : r3 - E.get(`${sx}|18 e oltre`).get(c);
-      righe[c] = { oggi: arrotonda(oggi), b2: arrotonda(b2), b3: arrotonda(b3) };
+    for (const [chi, fn] of Object.entries(di)) {
+      const per = new Map();
+      for (const r of adulti) {
+        for (const [c, x] of fn(r)) {
+          const k = `${c}|${r.st}`;
+          if (!per.has(k)) per.set(k, []);
+          per.get(k).push(x);
+        }
+      }
+      for (const c of GARE) {
+        const xs = STAGIONI.map((s) => per.get(`${c}|${s}`)).filter((y) => y?.length >= 10).map(media10);
+        righe[c] ??= {};
+        righe[c][chi] = xs.length ? arrotonda(media(xs)) : null;
+      }
     }
-    const ampiezza = (chi) => {
-      const xs = Object.values(righe).map((x) => x[chi]).filter((x) => x != null);
-      return { min: Math.min(...xs), max: Math.max(...xs), distanza: arrotonda(Math.max(...xs) - Math.min(...xs)) };
+    const ampiezza = (chi, senza100MI = false) => {
+      const xs = Object.entries(righe).filter(([c]) => !senza100MI || c !== '100MI').map(([, x]) => x[chi]).filter((x) => x != null);
+      return arrotonda(Math.max(...xs) - Math.min(...xs));
     };
-    esito[sx] = { gare: righe, oggi: ampiezza('oggi'), b2: ampiezza('b2'), b3: ampiezza('b3') };
+    esito[sx] = {
+      gare: righe,
+      distanza: Object.fromEntries(INDICI.map(([chi]) => [chi, ampiezza(chi)])),
+      distanzaSenza100MI: Object.fromEntries(INDICI.map(([chi]) => [chi, ampiezza(chi, true)])),
+    };
   }
   return esito;
 }
 
-/** Indice di squadra "di sempre" (bozza 3.1) di un atleta: media delle stagioni piene, con la regola della stagione in corso. */
-function indiceSquadra3(rs, valore = (r) => r.b3.valore) {
-  const piene = rs.filter((r) => r.cat && r.b3?.completo);
+/** M9 nuova: per ogni coppia di stagioni di fila dal 2004/05, mediana della differenza dell'indice (stessi atleti). */
+export function misuraM9continuita({ record, perChiave }) {
+  const righe = {};
+  for (let s = PRIMA_EPOCA; s < ULTIMA_CONCLUSA; s++) {
+    const adulti = Object.fromEntries(INDICI.map(([chi]) => [chi, []]));
+    const tutti = Object.fromEntries(INDICI.map(([chi]) => [chi, []]));
+    for (const r of record) {
+      if (r.st !== s || !r.cat || !r.b32?.completo) continue;
+      const b = perChiave.get(`${r.a.k}|${s + 1}`);
+      if (!b?.cat || !b.b32?.completo) continue;
+      for (const [chi] of INDICI) {
+        const d = val(b, chi) - val(r, chi);
+        tutti[chi].push(d);
+        if (r.eta >= 20 && r.eta <= 26) adulti[chi].push(d);
+      }
+    }
+    righe[`${s}→${s + 1}`] = {
+      atletiAdulti: adulti.b32.length,
+      atletiTutti: tutti.b32.length,
+      adulti: Object.fromEntries(INDICI.map(([chi]) => [chi, arrotonda(mediana(adulti[chi]))])),
+      tutti: Object.fromEntries(INDICI.map(([chi]) => [chi, arrotonda(mediana(tutti[chi]))])),
+    };
+  }
+  const sintesi = {};
+  for (const gruppo of ['adulti', 'tutti']) {
+    sintesi[gruppo] = {};
+    for (const [chi] of INDICI) {
+      const xs = Object.values(righe).map((x) => x[gruppo][chi]).filter((x) => x != null);
+      const m = mediana(xs);
+      const scarti = Object.fromEntries(Object.entries(righe).map(([k, x]) => [k, x[gruppo][chi] == null ? null : arrotonda(x[gruppo][chi] - m)]));
+      const fuori = Object.entries(scarti).filter(([, d]) => d != null && Math.abs(d) > 10).map(([k]) => k);
+      sintesi[gruppo][chi] = {
+        mediana: arrotonda(m), scartoMassimo: arrotonda(Math.max(...Object.values(scarti).filter((d) => d != null).map(Math.abs))), fuori,
+      };
+    }
+  }
+  return { righe, sintesi };
+}
+
+/** Indice di squadra "di sempre": media delle stagioni piene, con la regola della stagione in corso. */
+function indiceSquadra(rs, chi, valore = (r) => r[chi].valore) {
+  const piene = rs.filter((r) => r.cat && r[chi]?.completo);
   const concl = piene.filter((r) => r.st <= ULTIMA_CONCLUSA);
   const corso = piene.find((r) => r.st === IN_CORSO);
   if (!concl.length) return corso ? { valore: valore(corso), stagioni: 1, inCorso: true, migliore: corso.st } : null;
@@ -861,21 +1057,21 @@ function indiceSquadra3(rs, valore = (r) => r.b3.valore) {
   };
 }
 
-/** M9: "di sempre" di tutte le squadre d'Italia, per periodo della stagione migliore, con e senza Z. */
-export function misuraM9({ record, indice3 }) {
+/** M9 vecchia (solo informazione): "di sempre" di tutte le squadre d'Italia per periodo della stagione migliore. */
+export function misuraM9vecchia({ record, punteggi32 }) {
   const perCoppia = new Map();
   for (const r of record) {
-    if (!r.soc || !r.cat || r.st > ULTIMA_CONCLUSA || !r.b3?.completo) continue;
+    if (!r.soc || !r.cat || r.st > ULTIMA_CONCLUSA || !r.b32?.completo) continue;
     const k = `${r.a.k}|${r.soc}`;
     if (!perCoppia.has(k)) perCoppia.set(k, []);
     perCoppia.get(k).push(r);
   }
   const periodo = (s) => (s < 2009 ? '2004/05-2008/09' : s < 2014 ? '2009/10-2013/14' : s < 2019 ? '2014/15-2018/19' : s < 2024 ? '2019/20-2023/24' : '2024/25-2025/26');
   const esito = {};
-  for (const [nome, valore] of [['conZ', (r) => r.b3.valore], ['senzaZ', (r) => indice3(r, { conZ: false }).valore]]) {
+  for (const [nome, chi, valore] of [['b31 con Z', 'b31'], ['b32 con Z', 'b32'], ['b32 senza Z', 'b32', (r) => tre(punteggi32(r, { conZ: false })).valore]]) {
     const voci = [];
     for (const rs of perCoppia.values()) {
-      const x = indiceSquadra3(rs, valore);
+      const x = indiceSquadra(rs, chi, valore);
       if (!x || x.migliore < PRIMA_EPOCA) continue;
       voci.push([periodo(x.migliore), x.valore]);
     }
@@ -887,12 +1083,12 @@ export function misuraM9({ record, indice3 }) {
       tutti.set(p, (tutti.get(p) ?? 0) + 1);
       if (i < quanti) primi.set(p, (primi.get(p) ?? 0) + 1);
     });
-    esito[nome] = Object.fromEntries([...tutti.keys()].sort().map((p) => [p, { rapporto: arrotonda(((primi.get(p) ?? 0) / quanti) / (tutti.get(p) / voci.length), 2), atletiSquadra: tutti.get(p) }]));
+    esito[nome] = Object.fromEntries([...tutti.keys()].sort().map((p) => [p, arrotonda(((primi.get(p) ?? 0) / quanti) / (tutti.get(p) / voci.length), 2)]));
   }
   return esito;
 }
 
-/** Liste per M6: primi 10 di oggi, bozza 2 e bozza 3.1 delle squadre del Lazio, della stagione 2025/26 e "di sempre". */
+/** Liste per M6: primi 10 di oggi, bozza 3.1 e bozza 3.2 delle squadre del Lazio, stagione 2025/26 e "di sempre". */
 export function listeLazio({ record }) {
   const perSquadra = new Map();
   for (const r of record) {
@@ -902,8 +1098,8 @@ export function listeLazio({ record }) {
     s.reg.set(r.reg, (s.reg.get(r.reg) ?? 0) + 1);
     s.record.push(r);
   }
-  const voce = (r, x, extra = {}) => ({
-    n: r.a.n, y: r.a.y, sx: r.a.sx, valore: x.valore, gare: x.gare?.join(' ') ?? '', ...extra,
+  const voce = (r, x) => ({
+    n: r.a.n, y: r.a.y, sx: r.a.sx, valore: x.valore, gare: x.gare?.join(' ') ?? '',
   });
   const squadre = [];
   for (const [nome, s] of perSquadra) {
@@ -918,7 +1114,6 @@ export function listeLazio({ record }) {
       perAtleta.get(r.a.k).push(r);
     }
     const sempre = [...perAtleta.values()].map((rs) => {
-      // Oggi: migliori punti di ogni gara di tutti gli anni (solo Categoria), stagione in corso compresa.
       const gare = new Map();
       for (const r of rs) {
         if (!r.cat) continue;
@@ -928,22 +1123,22 @@ export function listeLazio({ record }) {
         }
       }
       const oggi = gare.size ? indiceOggi({ gare: new Map([...gare].map(([c, p]) => [c, { 25: { pV: p } }])) }) : null;
-      const piene2 = rs.filter((r) => r.cat && r.st <= ULTIMA_CONCLUSA && r.b2?.completo);
-      const b2 = piene2.length ? { valore: Math.round(media(piene2.map((r) => r.b2.valore))), gare: [`${piene2.length} stagioni piene`] } : null;
-      const x3 = indiceSquadra3(rs);
-      const b3 = x3 ? { valore: x3.valore, gare: [`${x3.stagioni} stagioni piene${x3.inCorso ? ', con la stagione in corso' : ''}`] } : null;
+      const conv = (chi) => {
+        const x = indiceSquadra(rs, chi);
+        return x ? { valore: x.valore, gare: [`${x.stagioni} stagioni piene${x.inCorso ? ', con la stagione in corso' : ''}`] } : null;
+      };
       return {
-        r: rs[0], oggi, b2, b3,
+        r: rs[0], oggi, b31: conv('b31'), b32: conv('b32'),
       };
     });
     const primiSempre = (chi) => sempre.filter((x) => x[chi]).sort((p, q) => q[chi].valore - p[chi].valore).slice(0, 10).map((x) => voce(x.r, x[chi]));
     squadre.push({
       squadra: nome,
       atletiUltima: ultima.length,
-      incompletiUltima: ultima.filter((r) => !r.b3?.completo).length,
+      incompletiUltima: ultima.filter((r) => !r.b32?.completo).length,
       atletiSempre: perAtleta.size,
-      stagione: { oggi: primi(ultima, 'oggi', false), b2: primi(ultima, 'b2', true), b3: primi(ultima, 'b3', true) },
-      sempre: { oggi: primiSempre('oggi'), b2: primiSempre('b2'), b3: primiSempre('b3') },
+      stagione: { oggi: primi(ultima, 'oggi', false), b31: primi(ultima, 'b31', true), b32: primi(ultima, 'b32', true) },
+      sempre: { oggi: primiSempre('oggi'), b31: primiSempre('b31'), b32: primiSempre('b32') },
     });
   }
   return squadre.sort((p, q) => q.atletiUltima - p.atletiUltima);
@@ -951,87 +1146,70 @@ export function listeLazio({ record }) {
 
 /* ---------- uscite ---------- */
 
-const ordGara = (c) => GARE.indexOf(c);
-
-function csvD(D) {
-  const righe = ['sesso,fascia,gara,D,atleti_vasca25,atleti_vasca50'];
+function csvLivelli(par, taratura) {
+  const righe = ['sesso,fascia,gara,prestazioni,tarata,presa_da,E_media,E_alta,L_medio,L_alto,rapporto_M2_finale'];
   for (const sx of ['M', 'F']) for (const fa of FASCE) for (const c of GARE) {
-    const x = D.get(`${sx}|${fa}|${c}`);
-    if (x) righe.push([sx, `"${fa}"`, c, arrotonda(x.d), x.n25, x.n50].join(','));
+    const p = par.get(`${sx}|${fa}|${c}`);
+    if (!p) continue;
+    const r = taratura[`${sx}|${fa}`]?.rapporti?.[c]?.rapporto ?? '';
+    righe.push([sx, `"${fa}"`, c, p.n, p.tarata ? 'sì' : 'no', p.da ? `"${p.da}"` : '', arrotonda(p.em), arrotonda(p.ea), arrotonda(p.lm), arrotonda(p.la), r].join(','));
   }
   return `${righe.join('\n')}\n`;
 }
 
-function csvE(E, taratura) {
-  const righe = ['sesso,fascia,gara,E_partenza,E,rapporto_M2_finale,prestazioni,giri,convergente'];
-  for (const sx of ['M', 'F']) for (const fa of FASCE) {
-    const t = taratura[`${sx}|${fa}`];
-    for (const c of GARE) {
-      righe.push([sx, `"${fa}"`, c, t.partenza[c], arrotonda(E.get(`${sx}|${fa}`).get(c)), t.rapporti[c]?.rapporto ?? '', t.rapporti[c]?.prestazioni ?? 0, t.giri, t.convergente ? 'sì' : 'no'].join(','));
-    }
+function csvTaratura(taratura) {
+  const righe = ['sesso,fascia,atleti,giri,convergente,gare_non_tarate,rapporto_minimo,rapporto_massimo'];
+  for (const [k, t] of Object.entries(taratura)) {
+    const [sx, fa] = k.split('|');
+    const rs = Object.values(t.rapporti).map((x) => x.rapporto);
+    righe.push([sx, `"${fa}"`, t.atleti, t.giri, t.convergente ? 'sì' : 'no', `"${t.nonTarate.join(' ')}"`, Math.min(...rs), Math.max(...rs)].join(','));
   }
   return `${righe.join('\n')}\n`;
 }
 
-function csvR(rif, stagioni, daStagione) {
-  const righe = ['stagione,stagioni_usate,sesso,gara,eta,R_grezzo,atleti,fonte,R_livellato,R_adulti,eta_adulta,bonus_eta_3_4'];
-  for (const s of stagioni) {
-    const m = rif.get(s);
-    if (!m) continue;
-    for (const [chiave, x] of [...m].sort((p, q) => p[0].split('|')[0].localeCompare(q[0].split('|')[0]) || ordGara(p[0].split('|')[1]) - ordGara(q[0].split('|')[1]))) {
-      const [sx, c] = chiave.split('|');
-      for (let a = x.etaMin; a <= x.etaMax; a++) {
-        const g = x.grezzo.get(a);
-        righe.push([s, `"${x.finestra.join(' ')}${daStagione[s] ? ` (da ${daStagione[s]})` : ''}"`, sx, c, a, arrotonda(g?.r), g?.n ?? 0, `"${x.fonte.get(a)}"`,
-          arrotonda(x.livellato.get(a)), arrotonda(x.adulti), x.adulta, arrotonda(QUOTA * x.gap.get(a))].join(','));
-      }
-    }
+function csvZ(zGrezza, Z32, esistenti) {
+  const righe = ['stagione,sesso,gare_usate,Z_grezza,Z'];
+  for (const s of esistenti) for (const sx of ['M', 'F']) {
+    const g = zGrezza.get(`${s}|${sx}`);
+    righe.push([s, sx, g?.gare ?? 0, arrotonda(g?.z), arrotonda(Z32.get(`${s}|${sx}`))].join(','));
   }
   return `${righe.join('\n')}\n`;
 }
 
-function csvZ(Z, fonteZ, stagioni) {
-  const righe = ['stagione,sesso,gara,R_adulti_stagione,Z,fonte'];
-  for (const s of stagioni) for (const sx of ['M', 'F']) for (const c of GARE) {
-    const k = `${s}|${sx}|${c}`;
-    if (!Z.has(k)) continue;
-    righe.push([s, sx, c, arrotonda(fonteZ.get(k)?.radulti), arrotonda(Z.get(k)), `"${fonteZ.get(k)?.fonte}"`].join(','));
+function csvT3(dettaglio) {
+  const righe = ['stagione,sesso,gara,adulti,T3,livello_di_oggi,differenza_usata'];
+  for (const x of dettaglio) righe.push([x.s, x.sx, x.c, x.adulti, arrotonda(x.t3), arrotonda(x.oggi), arrotonda(x.differenza)].join(','));
+  return `${righe.join('\n')}\n`;
+}
+
+function csvS(comp, S) {
+  const righe = ['gara,L_alto_corretto_M,L_alto_corretto_F,differenza'];
+  for (const x of comp) righe.push([x.c, arrotonda(x.m), arrotonda(x.f), arrotonda(x.diff)].join(','));
+  righe.push(`S (media),,,${arrotonda(S)}`);
+  return `${righe.join('\n')}\n`;
+}
+
+function csvContinuita(m9) {
+  const righe = ['stagioni,atleti_20_26,oggi_20_26,b31_20_26,b32_20_26,atleti_tutti,oggi_tutti,b31_tutti,b32_tutti'];
+  for (const [k, x] of Object.entries(m9.righe)) {
+    righe.push([k, x.atletiAdulti, x.adulti.oggi, x.adulti.b31, x.adulti.b32, x.atletiTutti, x.tutti.oggi, x.tutti.b31, x.tutti.b32].join(','));
   }
   return `${righe.join('\n')}\n`;
 }
 
-function csvS(compS, S) {
-  const righe = ['gara,R_adulti_M,E_M_18_e_oltre,R_adulti_F,E_F_18_e_oltre,differenza'];
-  for (const x of compS) righe.push([x.c, arrotonda(x.m), arrotonda(x.em), arrotonda(x.f), arrotonda(x.ef), arrotonda(x.diff)].join(','));
-  righe.push(`S (media),,,,,${arrotonda(S)}`);
-  return `${righe.join('\n')}\n`;
-}
-
-function csvK(K) {
-  const righe = ['sesso,fascia,gara,vasca,K,atleti'];
-  for (const [chiave, m] of [...K].sort()) {
-    const [sx, fa] = chiave.split('|');
-    for (const [combo, x] of [...m].sort((p, q) => ordGara(p[0].split('|')[0]) - ordGara(q[0].split('|')[0]) || p[0].localeCompare(q[0]))) {
-      const [c, v] = combo.split('|');
-      righe.push([sx, `"${fa}"`, c, v, arrotonda(x.k), x.n].join(','));
-    }
-  }
-  return `${righe.join('\n')}\n`;
-}
-
-/** Peso del documento per l'app: D, E, S, bonus della stagione in corso e Z di tutte le stagioni (e, a parte, i bonus di tutte). */
+/** Peso del documento per l'app (bozza 3.2): D, E media, E alta, L medio, L alto, S, bonus della stagione in corso, Z di tutte le stagioni. */
 function pesoDocumento(x) {
   const tondo = (y) => Math.round(y);
   const conBonus = (s) => Object.fromEntries([...x.rif3.get(s)].map(([k, y]) => [k, [...y.gap.values()].map((g) => tondo(QUOTA * g))]));
-  const base = {
+  const doc = {
     D: Object.fromEntries([...x.D].map(([k, y]) => [k, tondo(y.d)])),
-    E: Object.fromEntries([...x.E].map(([k, m]) => [k, GARE.map((c) => tondo(m.get(c)))])),
-    S: tondo(x.S),
+    G: Object.fromEntries([...x.par].map(([k, p]) => [k, [tondo(p.em), tondo(p.ea), tondo(p.lm), tondo(p.la)]])),
+    S: tondo(x.S32),
     B: conBonus(IN_CORSO),
-    Z: Object.fromEntries([...new Set([...x.Z.keys()].map((k) => k.split('|')[0]))].map((s) => [s, Object.fromEntries(['M', 'F'].map((sx) => [sx, GARE.map((c) => tondo(x.Z.get(`${s}|${sx}|${c}`) ?? 0))]))])),
+    Z: Object.fromEntries([...x.Z32].map(([k, z]) => [k, tondo(z)])),
   };
-  const tutti = { ...base, BT: Object.fromEntries(concluse(x.esistenti).map((s) => [s, conBonus(s)])) };
-  return { byteMinimo: JSON.stringify(base).length, byteConBonusDiTutteLeStagioni: JSON.stringify(tutti).length, stagioniZ: Object.keys(base.Z).length };
+  const tutti = { ...doc, BT: Object.fromEntries(concluse(x.esistenti).map((s) => [s, conBonus(s)])) };
+  return { byteMinimo: JSON.stringify(doc).length, byteConBonusDiTutteLeStagioni: JSON.stringify(tutti).length };
 }
 
 async function principale() {
@@ -1051,25 +1229,23 @@ async function principale() {
   const secondiCalcolo = Math.round((Date.now() - t0) / 1000);
   const fattibilita = {
     atletiLetti: letti,
-    atletiConTempi: atleti.length,
     stagioniAtleta: x.record.length,
     megabyteScaricati: arrotonda(scaricati / 1e6),
     secondiLettura,
     secondiCalcolo,
     documento: pesoDocumento(x),
-    giriK: x.infoK,
-    taratura: Object.fromEntries(Object.entries(x.taratura).map(([k, t]) => [k, { atleti: t.atleti, giri: t.giri, convergente: t.convergente }])),
-    S: arrotonda(x.S),
-    riferimentiPresiDaAltreStagioni: { bozza2: x.daStagione2, bozza3: x.daStagione3 },
+    taratura31: x.taratura31,
+    taratura32: Object.fromEntries(Object.entries(x.taratura32).map(([k, t]) => [k, { atleti: t.atleti, giri: t.giri, convergente: t.convergente, nonTarate: t.nonTarate }])),
+    S31: arrotonda(x.S31),
+    S32: arrotonda(x.S32),
   };
-  writeFileSync(join(cartella, 'misure.json'), JSON.stringify({ fattibilita, taratura: x.taratura, misure: x.misure }, null, 1));
-  writeFileSync(join(cartella, 'D.csv'), csvD(x.D));
-  writeFileSync(join(cartella, 'E.csv'), csvE(x.E, x.taratura));
-  writeFileSync(join(cartella, 'R.csv'), csvR(x.rif3, [2022, 2023, 2024, 2025], x.daStagione3));
-  writeFileSync(join(cartella, 'R-tutte-le-stagioni.csv'), csvR(x.rif3, concluse(x.esistenti), x.daStagione3));
-  writeFileSync(join(cartella, 'Z.csv'), csvZ(x.Z, x.fonteZ, x.esistenti));
-  writeFileSync(join(cartella, 'S.csv'), csvS(x.compS, x.S));
-  writeFileSync(join(cartella, 'K-bozza2.csv'), csvK(x.K));
+  writeFileSync(join(cartella, 'misure.json'), JSON.stringify({ fattibilita, taratura32: x.taratura32, misure: x.misure }, null, 1));
+  writeFileSync(join(cartella, 'E-L.csv'), csvLivelli(x.par, x.taratura32));
+  writeFileSync(join(cartella, 'taratura.csv'), csvTaratura(x.taratura32));
+  writeFileSync(join(cartella, 'Z.csv'), csvZ(x.zGrezza, x.Z32, x.esistenti));
+  writeFileSync(join(cartella, 'T3.csv'), csvT3(x.dettaglioZ));
+  writeFileSync(join(cartella, 'S.csv'), csvS(x.compS32, x.S32));
+  writeFileSync(join(cartella, 'continuita.csv'), csvContinuita(x.misure.M9continuita));
   writeFileSync(join(cartella, 'squadre-lazio.json'), JSON.stringify(x.lazio, null, 1));
   const m = x.misure;
   const riassunto = `M1 ${INDICI.map(([chi]) => m.M1.stessaManifestazione[chi].percentuale).join('/')}; `
