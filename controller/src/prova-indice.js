@@ -220,7 +220,7 @@ const vicine = (c) => GARE.filter((x) => x !== c && stile(x) === stile(c))
  * Riferimenti per età della stagione S: per sesso e gara, R grezzo, R livellato, R adulti, età adulta e
  * bonus per ogni età (ETA_MIN…ETA_MAX).
  */
-export function riferimentiStagione(S, primi, esistenti) {
+export function riferimentiStagione(S, primi, esistenti, quota = QUOTA_ETA) {
   const w = finestra(S, esistenti);
   const eta = [];
   for (let a = ETA_MIN; a <= ETA_MAX; a++) eta.push(a);
@@ -298,7 +298,7 @@ export function riferimentiStagione(S, primi, esistenti) {
         if (liv.get(a) != null) corrente = Math.max(corrente, liv.get(a));
         mono.set(a, corrente);
       }
-      const bonus = new Map(eta.map((a) => [a, a >= adulta ? 0 : QUOTA_ETA * (radulti - mono.get(a))]));
+      const bonus = new Map(eta.map((a) => [a, a >= adulta ? 0 : quota * (radulti - mono.get(a))]));
       esito.set(`${sx}|${c}`, {
         finestra: w, grezzo: g.perEta, fonte, livellato: mono, adulti: radulti, adulta, bonus,
       });
@@ -525,6 +525,25 @@ export function misuraM4(perChiave, record) {
       const y = coppie.map(([, b]) => b[chi].valore);
       riga[chi] = { pearson: arrotonda(pearson(x, y), 3), spearman: arrotonda(pearson(ranghi(x), ranghi(y)), 3) };
     }
+    // Alla pari d'età: correlazione dentro ogni sesso ed età (gruppi di almeno 30), media pesata.
+    const gruppi = new Map();
+    for (const [a, b] of coppie) {
+      const k = `${a.sx}|${a.eta}`;
+      if (!gruppi.has(k)) gruppi.set(k, []);
+      gruppi.get(k).push([a, b]);
+    }
+    for (const chi of ['vecchio', 'nuovo']) {
+      let somma = 0;
+      let n = 0;
+      for (const xs of gruppi.values()) {
+        if (xs.length < 30) continue;
+        const c = pearson(xs.map(([a]) => a[chi].valore), xs.map(([, b]) => b[chi].valore));
+        if (c == null) continue;
+        somma += c * xs.length;
+        n += xs.length;
+      }
+      riga[chi].pearsonAllaPariEta = arrotonda(somma / n, 3);
+    }
     esito[`${st}→${st + 1}`] = riga;
   }
   return esito;
@@ -654,7 +673,9 @@ export function calcolaTutto(atleti, log = () => {}) {
 
   const perChiave = new Map();
   for (const r of record) {
-    const x = { vecchio: indiceVecchio(r), nuovo: indiceNuovo(r, rif.get(r.st)) };
+    const x = {
+      vecchio: indiceVecchio(r), nuovo: indiceNuovo(r, rif.get(r.st)), sx: r.a.sx, eta: r.eta,
+    };
     r.vecchio = x.vecchio;
     r.nuovo = x.nuovo;
     perChiave.set(`${r.a.k}|${r.st}`, x);
@@ -668,6 +689,21 @@ export function calcolaTutto(atleti, log = () => {}) {
     M5: misuraM5(misurati),
   };
   const lazio = listeLazio(record, perChiave);
+
+  // Sensibilità al peso dell'età (per la taratura): M2 e M3 con il bonus a 1/2, 3/4 e 1.
+  const sensibilita = {};
+  for (const quota of [0.5, 0.75, 1]) {
+    const rq = new Map();
+    for (const s of [...new Set(STAGIONI.map((x) => daStagione[x] ?? x))]) rq.set(s, riferimentiStagione(s, primi, esistenti, quota));
+    const mq = misurati.map((r) => ({ ...r, nuovo: indiceNuovo(r, rq.get(daStagione[r.st] ?? r.st)) }));
+    const m2 = misuraM2(mq).nuovo.tutti;
+    const m3 = misuraM3(mq);
+    sensibilita[quota] = {
+      M2: Object.fromEntries(['400SL', '800SL', '1500SL', '50DO', '50RA', '50FA', '100SL'].map((c) => [c, m2[c].rapporto])),
+      M3: Object.fromEntries(['M', 'F'].map((sx) => [sx, Object.fromEntries(Object.entries(m3[sx].nuovo).map(([e, y]) => [e, y.rapporto]))])),
+    };
+  }
+  misure.sensibilitaEta = sensibilita;
   return {
     record, K, infoK, senzaK, rif, daStagione, conta, misure, lazio, esistenti,
   };
