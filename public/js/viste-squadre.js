@@ -6,7 +6,7 @@ import {
 import {
   tempo, nomeGara, ordineGara, giorno, iniziali, categoria, gruppoCategoria, stagioneDi, etichettaTipo,
 } from './formato.js';
-import { menuClassifiche, REGIONI } from './viste-classifiche.js';
+import { REGIONI } from './viste-classifiche.js';
 import {
   squadraDaStagioni, leggiRiassuntoSquadra, leggiStagioneSquadra as stagioneDaItalia, VERSIONE_RIASSUNTO,
 } from './dati-italia.js';
@@ -63,12 +63,12 @@ function righeElenco(elenco) {
 export async function vistaSquadre(q = '') {
   const qui = () => ['squadre', 'classifiche'].includes(percorso());
   const testoIniziale = q || stato.ricercaSquadre || '';
-  if (!giaInCache('squadre')) caricamento('Carico le squadre…', { tab: 'classifiche' });
+  if (!giaInCache('squadre')) caricamento('Carico le squadre…', { tab: 'atleti' });
   let tutte;
   try {
     tutte = righeElenco(await leggiElenco());
   } catch (err) {
-    if (qui()) paginaErrore(err, { tab: 'classifiche' });
+    if (qui()) paginaErrore(err, { tab: 'atleti' });
     return;
   }
   if (!qui()) return;
@@ -88,10 +88,9 @@ export async function vistaSquadre(q = '') {
       <span class="chi"><b>${esc(x.n)}</b><small>${x.attivi} ${x.attivi === 1 ? 'atleta' : 'atleti'} nel ${esc(nomeStagione(x.ultima))}${regione === 'it' && REGIONI[x.reg] ? ` · ${esc(REGIONI[x.reg])}` : ''}</small></span>
     </a></li>`;
   disegna(`
-    ${barraTop()}
+    ${barraTop({ indietro: true })}
     <main class="pagina">
-      <h1 class="titolo-pagina">Classifiche</h1>
-      ${menuClassifiche('squadre')}
+      <h1 class="titolo-pagina">Squadre</h1>
       <p class="intro">Le società: chi nuota per loro, i migliori tempi di sempre e di ogni stagione, le staffette.</p>
       ${presenti.size > 1 ? `<div class="scelte-classifica"><label class="modulo"><span>Dove</span>
         <select data-regione>
@@ -107,7 +106,7 @@ export async function vistaSquadre(q = '') {
         <div class="vuoto"><strong>Squadre in arrivo</strong>Stiamo leggendo le graduatorie stagione per stagione: le squadre compaiono qui nelle prossime ore.</div>`}
       <p class="nota" style="margin-top:18px">Tutte le società d'Italia che compaiono nelle graduatorie, dal 1970 a oggi: scegli la regione qui sopra.</p>
     </main>
-    ${tabBar('classifiche')}`, (el) => {
+    ${tabBar('atleti')}`, (el) => {
     const input = el.querySelector('input');
     const box = el.querySelector('[data-elenco]');
     const mostra = () => {
@@ -130,19 +129,19 @@ export async function vistaSquadre(q = '') {
 
 export async function vistaSquadra(id) {
   const qui = () => percorso() === `squadra/${id}` || percorso() === `squadra/${encodeURIComponent(id)}`;
-  if (!giaInCache(`squadra:${id}`)) caricamento('Apro la squadra…', { tab: 'classifiche' });
+  if (!giaInCache(`squadra:${id}`)) caricamento('Apro la squadra…', { tab: 'atleti' });
   // I riferimenti dell'Indice Cloro arrivano insieme alla squadra, non dopo.
   const rifIndice = riferimentiIndice().catch(() => null);
   let sq;
   try {
     sq = await leggiSquadra(id);
   } catch (err) {
-    if (qui()) paginaErrore(err, { tab: 'classifiche' });
+    if (qui()) paginaErrore(err, { tab: 'atleti' });
     return;
   }
   if (!qui()) return;
   if (!sq) {
-    disegna(`${barraTop({ indietro: true })}<main class="pagina"><h1 class="titolo-pagina">Squadra non trovata</h1><p class="intro">Torna all'<a href="#/squadre">elenco delle squadre</a>.</p></main>${tabBar('classifiche')}`);
+    disegna(`${barraTop({ indietro: true })}<main class="pagina"><h1 class="titolo-pagina">Squadra non trovata</h1><p class="intro">Torna all'<a href="#/squadre">elenco delle squadre</a>.</p></main>${tabBar('atleti')}`);
     return;
   }
 
@@ -354,7 +353,7 @@ export async function vistaSquadra(id) {
         </section>
         <p class="nota" style="margin-top:20px">Tempi dalle graduatorie di ogni stagione e dalle gare che leggiamo. Prima del 2018/19 ci possono essere anche tempi presi a mano.</p>
       </main>
-      ${tabBar('classifiche')}`, (el) => {
+      ${tabBar('atleti')}`, (el) => {
       el.querySelectorAll('[data-st]').forEach((b) => b.addEventListener('click', async () => {
         scelta.st = b.dataset.st;
         scelta.aperta = null;

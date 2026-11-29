@@ -41,7 +41,7 @@ const normalizzaNome = (t = '') => t.normalize('NFD').replace(/[\u0300-\u036f]/g
 
 /** Sotto-menu della sezione Classifiche. */
 export function menuClassifiche(attiva) {
-  const voci = [['classifiche', 'Graduatorie'], ['squadre', 'Squadre'], ['limiti', 'Tempi limite'], ['quanto-vale', 'Quanto vale?']];
+  const voci = [['classifiche', 'Graduatorie'], ['quanto-vale', 'Quanto vale?']];
   return `<nav class="filtri menu-sezione" aria-label="Classifiche">${voci.map(([id, nome]) => `<a class="chip" href="#/${id}" ${id === attiva ? 'aria-current="true"' : ''}>${nome}</a>`).join('')}</nav>`;
 }
 
@@ -418,12 +418,12 @@ export function rispettoAlLimite(t, limite) {
 
 export async function vistaLimiti() {
   const qui = () => percorso() === 'limiti';
-  caricamento('Carico i tempi limite…', { tab: 'classifiche' });
+  caricamento('Carico i tempi limite…', { tab: '' });
   let limiti;
   try {
     limiti = await leggiLimiti();
   } catch (err) {
-    if (qui()) paginaErrore(err, { tab: 'classifiche' });
+    if (qui()) paginaErrore(err, { tab: '' });
     return;
   }
   if (!qui()) return;
@@ -431,10 +431,9 @@ export async function vistaLimiti() {
   const ridisegna = (aggiornamento = false) => {
     const seguiti = new Set(limitiSeguiti(limiti).map((l) => l.id));
     disegna(`
-      ${barraTop()}
+      ${barraTop({ indietro: true })}
       <main class="pagina">
-        <h1 class="titolo-pagina">Classifiche</h1>
-        ${menuClassifiche('limiti')}
+        <h1 class="titolo-pagina">Tempi limite</h1>
         <p class="intro">I tempi limite pubblicati: aprili per vedere i tempi, chi li ha già presi (nel Lazio o in Italia) e quanto manca ai tuoi atleti. Scegli quali seguire: nella scheda dei tuoi atleti vedi quanto manca, e quando ne prendono uno ti arriva la notifica.</p>
         ${limiti.length ? `<ul class="elenco elenco-limiti">${limiti.map((l) => `
           <li class="scheda limite-voce">
@@ -445,7 +444,7 @@ export async function vistaLimiti() {
             <label class="interruttore"><input type="checkbox" data-segui-limite="${esc(l.id)}" ${seguiti.has(l.id) ? 'checked' : ''}><span>Seguo</span></label>
           </li>`).join('')}</ul>` : '<div class="vuoto"><strong>Ancora nessun tempo limite</strong>Appena vengono pubblicati li trovi qui, con una notifica.</div>'}
       </main>
-      ${tabBar('classifiche')}`, (el) => {
+      ${tabBar('')}`, (el) => {
       el.querySelectorAll('[data-segui-limite]').forEach((x) => x.addEventListener('change', async () => {
         const attuali = new Set(limitiSeguiti(limiti).map((l) => l.id));
         if (x.checked) attuali.add(x.dataset.seguiLimite);
@@ -482,18 +481,18 @@ export function qualificati(righe, l, { c, sx, cat }) {
 
 export async function vistaLimite(id) {
   const qui = () => percorso() === `limiti/${id}`;
-  caricamento('Apro i tempi limite…', { tab: 'classifiche' });
+  caricamento('Apro i tempi limite…', { tab: '' });
   let limiti;
   try {
     limiti = await leggiLimiti();
   } catch (err) {
-    if (qui()) paginaErrore(err, { tab: 'classifiche' });
+    if (qui()) paginaErrore(err, { tab: '' });
     return;
   }
   const l = limiti.find((x) => x.id === id);
   if (!qui()) return;
   if (!l) {
-    disegna(`${barraTop({ indietro: true })}<main class="pagina"><h1 class="titolo-pagina">Tempi limite non trovati</h1><p class="intro">Torna all'<a href="#/limiti">elenco</a>.</p></main>${tabBar('classifiche')}`);
+    disegna(`${barraTop({ indietro: true })}<main class="pagina"><h1 class="titolo-pagina">Tempi limite non trovati</h1><p class="intro">Torna all'<a href="#/limiti">elenco</a>.</p></main>${tabBar('')}`);
     return;
   }
   // Colonne: le categorie (e "tutti") presenti nel set, per sesso.
@@ -658,7 +657,7 @@ export async function vistaLimite(id) {
           ${sezioneQualificati()}
         </section>
       </main>
-      ${tabBar('classifiche')}`, (el) => {
+      ${tabBar('')}`, (el) => {
       el.querySelectorAll('[data-sx]').forEach((b) => b.addEventListener('click', () => {
         sx = b.dataset.sx;
         scelto = null;

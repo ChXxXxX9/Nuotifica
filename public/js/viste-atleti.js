@@ -250,11 +250,12 @@ export async function vistaAtleti() {
   disegna(`
     ${barraTop()}
     <main class="pagina">
-      <h1 class="titolo-pagina">Atleti</h1>
+      <h1 class="titolo-pagina">Cerca</h1>
+      <p class="intro" style="margin-top:-4px">Atleti e squadre di tutta Italia.</p>
       <label class="cerca">
-        <span class="nascosto">Cerca un atleta</span>
+        <span class="nascosto">Cerca un atleta o una squadra</span>
         ${ICONE.cerca}
-        <input type="search" placeholder="Atleta o squadra" autocomplete="off" enterkeyhint="search" value="${esc(testoPrima)}">
+        <input type="search" placeholder="Nome di un atleta o di una squadra" autocomplete="off" enterkeyhint="search" value="${esc(testoPrima)}">
       </label>
       <div data-risultati></div>
       ${seguiti.length ? `
@@ -264,7 +265,7 @@ export async function vistaAtleti() {
         </section>` : ''}
       <a class="richiamo richiamo-secondario" href="#/squadre" style="margin-top:18px">
         ${ICONE.squadra ?? ICONE.atleti ?? ''}
-        <span><strong>Squadre</strong><small>Componenti, migliori tempi di sempre e di ogni stagione, staffette.</small></span>
+        <span><strong>Tutte le squadre</strong><small>Sfoglia le società per regione: componenti, migliori tempi, staffette.</small></span>
       </a>
       <p class="nota" style="margin-top:18px">Ci sono gli atleti di tutta Italia con il migliore tempo di ogni stagione, più quelli delle gare che leggiamo. Le stagioni più vecchie stanno arrivando.</p>
     </main>
@@ -286,8 +287,9 @@ export async function vistaAtleti() {
         const [trovati, squadre] = await Promise.all([cerca(testo), cercaSquadre(testo).catch(() => [])]);
         if (mio !== giro) return;
         box.innerHTML = trovati.length || squadre.length
-          ? `<ul class="elenco risultati-ricerca">${squadre.map(voceSquadra).join('')}${trovati.map((v) => `
-              <li><a href="#/atleta/${encodeURIComponent(v.k)}"><b>${esc(v.n)}</b><small>${esc([v.y, v.s, v.reg && v.reg !== '12' ? REGIONI[v.reg] : ''].filter(Boolean).join(' · '))}</small></a></li>`).join('')}</ul>`
+          ? `${squadre.length ? `<h2 class="titolo-risultati">Squadre</h2><ul class="elenco risultati-ricerca">${squadre.map(voceSquadra).join('')}</ul>` : ''}
+            ${trovati.length ? `<h2 class="titolo-risultati">Atleti</h2><ul class="elenco risultati-ricerca">${trovati.map((v) => `
+              <li><a href="#/atleta/${encodeURIComponent(v.k)}"><b>${esc(v.n)}</b><small>${esc([v.y, v.s, v.reg && v.reg !== '12' ? REGIONI[v.reg] : ''].filter(Boolean).join(' · '))}</small></a></li>`).join('')}</ul>` : ''}`
           : '<div class="vuoto"><strong>Nessuno trovato</strong>Prova con il cognome (o il nome della squadra). Stiamo caricando tutta Italia: se manca qualcuno, arriva a breve.</div>';
       } catch (err) {
         if (mio === giro) box.innerHTML = `<p class="errore">${esc(err.message)}</p>`;

@@ -672,7 +672,7 @@ function vistaInstalla() {
         <p class="intro">Su questo dispositivo è tutto pronto: quando esce qualcosa che segui, ti arriva una notifica.</p>
         <div class="pila">
           <button class="bottone bottone-secondario" data-azione="prova">Manda una notifica di prova</button>
-          <a class="bottone" href="#/">Vai a Per te</a>
+          <a class="bottone" href="#/">Vai alla Home</a>
         </div>` : `
         ${mostraPassi ? passiInstallazione(d) : '<p class="intro">Un tocco e ci siamo: ti avvisiamo appena escono ammessi, start list e i tempi degli atleti che segui.</p>'}
         ${bloccate ? `<p class="errore">Le notifiche sono bloccate. ${d.ios
@@ -803,32 +803,23 @@ async function vistaPerTe() {
       </section>`;
   };
 
-  const sezioneAvvisi = () => {
-    if (stato.posts === null) return '<section class="sezione"><p class="caricamento" role="status">Carico gli avvisi…</p></section>';
-    const miei = stato.posts.filter((post) => interessa(post, p));
-    const nuovi = miei.filter((post) => targhettaPost(post));
-    const sport = (p.settori ?? []).filter((s) => miei.some((post) => post.settori.includes(s)));
-    if (stato.filtro !== 'tutto' && stato.filtro !== 'nuovi' && !sport.includes(stato.filtro)) stato.filtro = 'tutto';
-    let mostrati = miei;
-    if (stato.filtro === 'nuovi') mostrati = nuovi;
-    else if (stato.filtro !== 'tutto') mostrati = miei.filter((post) => post.settori.includes(stato.filtro));
-    const filtri = [
-      { id: 'tutto', nome: 'Tutto' },
-      { id: 'nuovi', nome: 'Da vedere', conta: nuovi.length },
-      ...(sport.length > 1 ? sport.map((s) => ({ id: s, nome: NOME_SETTORE[s] })) : []),
+  // Le sezioni del sito (al posto delle voci sparse tra Classifiche e Atleti).
+  const sezioneSezioni = () => {
+    const nuovi = (stato.posts ?? []).filter((post) => interessa(post, p) && targhettaPost(post)).length;
+    const voci = [
+      ['avvisi', ICONE.campana, 'Avvisi del Comitato', nuovi ? `${nuovi} da vedere` : 'Ammessi, start list, orari'],
+      ['limiti', ICONE.cronometro, 'Tempi limite', 'Chi li ha presi e quanto manca'],
+      ['classifiche', ICONE.barre, 'Classifiche', 'Graduatorie del Lazio e d\'Italia'],
+      ['squadre', ICONE.persone, 'Squadre', 'Atleti, migliori tempi, staffette'],
+      ['quanto-vale', ICONE.stella, 'Quanto vale?', 'Punti e posizione di un tempo'],
+      ['consigli', ICONE.lampadina, 'Consigli', 'Un\'idea o un problema'],
     ];
     return `
       <section class="sezione">
-        <div class="sezione-testa"><h2 class="sezione-titolo">Avvisi del Comitato</h2><a href="#/impostazioni">Scegli</a></div>
-        ${miei.length ? `
-          <div class="filtri" role="toolbar" aria-label="Filtra gli avvisi">
-            ${filtri.map((f) => `<button class="chip" data-filtro="${esc(f.id)}" aria-pressed="${stato.filtro === f.id}">${esc(f.nome)}${f.conta ? `<span class="conta">${f.conta}</span>` : ''}</button>`).join('')}
-          </div>
-          ${mostrati.length
-    ? `<ul class="elenco">${mostrati.map(rigaAvviso).join('')}</ul>`
-    : '<div class="vuoto"><strong>Sei in pari</strong>Hai già visto tutti gli avvisi.</div>'}`
-    : '<div class="vuoto"><strong>Per ora niente</strong>Appena il Comitato pubblica qualcosa per i tuoi sport lo trovi qui.</div>'}
-        ${barraStato()}
+        <div class="sezione-testa"><h2 class="sezione-titolo">Sezioni</h2></div>
+        <div class="griglia-sezioni">${voci.map(([id, icona, nome, sotto]) => `
+          <a class="tessera-sezione ${id === 'avvisi' && nuovi ? 'con-novita' : ''}" href="#/${id}">${icona}<b>${esc(nome)}</b><small>${esc(sotto)}</small></a>`).join('')}
+        </div>
       </section>`;
   };
 
@@ -842,7 +833,7 @@ async function vistaPerTe() {
       <a class="tasto-icona" href="#/impostazioni" aria-label="Impostazioni">${ICONE.ingranaggio}</a>`,
   })}
     <main class="pagina">
-      <h1 class="nascosto">Per te</h1>
+      <h1 class="nascosto">Home</h1>
       ${mancaPush ? `<a class="richiamo" href="#/installa">${ICONE.campana}<span><strong>Attiva le notifiche</strong><small>Tempi dei tuoi atleti e avvisi appena escono.</small></span></a>` : ''}
       ${BETA && !memoria('beta-chiuso') ? `
         <div class="riquadro-beta" role="note">
@@ -851,8 +842,7 @@ async function vistaPerTe() {
         </div>` : ''}
       ${sezioneGare()}
       ${sezioneSeguiti()}
-      ${sezioneAvvisi()}
-      <a class="richiamo richiamo-secondario" href="#/consigli" style="margin-top:28px">${ICONE.lampadina}<span><strong>Hai un'idea per Cloro?</strong><small>Mandaci un consiglio o segnala un problema: li leggiamo tutti.</small></span></a>
+      ${sezioneSezioni()}
       ${piede()}
     </main>
     ${tabBar('')}`, (el) => {
@@ -865,11 +855,6 @@ async function vistaPerTe() {
       ridisegna(true);
       salvaIstantanea();
     });
-    el.querySelectorAll('[data-filtro]').forEach((b) => b.addEventListener('click', () => {
-      stato.filtro = b.dataset.filtro;
-      memoria('filtro', stato.filtro);
-      ridisegna(true);
-    }));
     el.querySelectorAll('[data-smetti]').forEach((b) => b.addEventListener('click', async () => {
       await seguiAtleta(b.dataset.smetti, b.dataset.nome, b);
       stato.seguitiDati = (stato.seguitiDati ?? []).filter((x) => x.k !== b.dataset.smetti);
@@ -926,6 +911,65 @@ async function vistaPerTe() {
   }
 }
 
+/* ---------- avvisi del Comitato (sezione a parte) ---------- */
+
+async function vistaAvvisi() {
+  const p = stato.profilo;
+  const sezioneAvvisi = () => {
+    if (stato.posts === null) return '<section class="sezione"><p class="caricamento" role="status">Carico gli avvisi…</p></section>';
+    const miei = stato.posts.filter((post) => interessa(post, p));
+    const nuovi = miei.filter((post) => targhettaPost(post));
+    const sport = (p.settori ?? []).filter((s) => miei.some((post) => post.settori.includes(s)));
+    if (stato.filtro !== 'tutto' && stato.filtro !== 'nuovi' && !sport.includes(stato.filtro)) stato.filtro = 'tutto';
+    let mostrati = miei;
+    if (stato.filtro === 'nuovi') mostrati = nuovi;
+    else if (stato.filtro !== 'tutto') mostrati = miei.filter((post) => post.settori.includes(stato.filtro));
+    const filtri = [
+      { id: 'tutto', nome: 'Tutto' },
+      { id: 'nuovi', nome: 'Da vedere', conta: nuovi.length },
+      ...(sport.length > 1 ? sport.map((s) => ({ id: s, nome: NOME_SETTORE[s] })) : []),
+    ];
+    return `
+      <section class="sezione">
+        <div class="sezione-testa"><h2 class="sezione-titolo">Per i tuoi sport</h2><a href="#/impostazioni">Scegli</a></div>
+        ${miei.length ? `
+          <div class="filtri" role="toolbar" aria-label="Filtra gli avvisi">
+            ${filtri.map((f) => `<button class="chip" data-filtro="${esc(f.id)}" aria-pressed="${stato.filtro === f.id}">${esc(f.nome)}${f.conta ? `<span class="conta">${f.conta}</span>` : ''}</button>`).join('')}
+          </div>
+          ${mostrati.length
+    ? `<ul class="elenco">${mostrati.map(rigaAvviso).join('')}</ul>`
+    : '<div class="vuoto"><strong>Sei in pari</strong>Hai già visto tutti gli avvisi.</div>'}`
+    : '<div class="vuoto"><strong>Per ora niente</strong>Appena il Comitato pubblica qualcosa per i tuoi sport lo trovi qui.</div>'}
+        ${barraStato()}
+      </section>`;
+  };
+
+  const ridisegna = (aggiornamento = false) => disegna(`
+    ${barraTop({ indietro: true })}
+    <main class="pagina">
+      <h1 class="titolo-pagina">Avvisi del Comitato</h1>
+      ${sezioneAvvisi()}
+      ${piede()}
+    </main>
+    ${tabBar('')}`, (el) => {
+    el.querySelectorAll('[data-filtro]').forEach((b) => b.addEventListener('click', () => {
+      stato.filtro = b.dataset.filtro;
+      memoria('filtro', stato.filtro);
+      ridisegna(true);
+    }));
+  }, { aggiornamento });
+  ridisegna();
+  const qui = () => percorso() === 'avvisi';
+  const aggiorna = () => {
+    if (qui()) ridisegna(true);
+  };
+  await Promise.allSettled([
+    api.leggiAvvisi(p.settori ?? [], (nuovi) => { stato.posts = nuovi; aggiorna(); }).then((x) => { stato.posts = x; aggiorna(); }),
+    api.leggiStato((nuovo) => { stato.statoSito = nuovo; aggiorna(); }).then((x) => { stato.statoSito = x; aggiorna(); }),
+  ]);
+  salvaCopia();
+}
+
 /* ---------- un avviso ---------- */
 
 async function vistaPost(id) {
@@ -951,7 +995,7 @@ async function vistaPost(id) {
   }
   if (percorso() !== `post/${id}`) return;
   if (!post) {
-    disegna(`${barraTop({ indietro: true })}<main class="pagina"><h1 class="titolo-pagina">Avviso non trovato</h1><p class="intro">Forse è stato tolto. Torna a <a href="#/">Per te</a>.</p></main>`);
+    disegna(`${barraTop({ indietro: true })}<main class="pagina"><h1 class="titolo-pagina">Avviso non trovato</h1><p class="intro">Forse è stato tolto. Torna agli <a href="#/avvisi">avvisi</a>.</p></main>`);
     return;
   }
   disegnaPost(post);
@@ -1059,6 +1103,7 @@ async function mostra() {
 
   if (p === 'impostazioni') return vistaImpostazioni();
   if (p === 'consigli') return vistaConsigli();
+  if (p === 'avvisi') return vistaAvvisi();
   if ((m = p.match(/^richiesta\/(.+)$/))) return vistaRichiesta(decodeURIComponent(m[1]));
   if (p === 'admin') return vistaAdmin();
   if (p === 'installa') return vistaInstalla();
