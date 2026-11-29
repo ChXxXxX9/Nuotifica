@@ -78,10 +78,11 @@ export async function creaBackendFirebase(config, { conAccesso = false } = {}) {
     }
   };
   // Accesso. Su telefoni e Safari Firebase carica a ogni apertura, e prima di dire chi è entrato, la
-  // finestra nascosta che serve solo per entrare con Google: l'accesso (e quindi ogni lettura) aspettava
-  // circa un secondo e mezzo in più. Chi ha già fatto l'accesso non la usa: per lui si carica solo se
-  // serve. Per chi deve entrare si prepara come prima (il tasto Google deve aprire la finestra subito).
-  // Tutto il resto è uguale a getAuth(): stesse memorie e stesso modo di entrare con Google.
+  // finestra nascosta che serve solo per entrare con Google: l'accesso (e quindi ogni lettura) aspettava di
+  // più (nella prova del 29/11, telefono medio e 4G: 0,73 s invece di 0,40 s; con rete lenta di più). Chi
+  // ha già fatto l'accesso non la usa: per lui si carica solo se serve. Per chi deve entrare si prepara come
+  // prima (il tasto Google deve aprire la finestra subito). Il resto è uguale a getAuth(): stesse memorie e
+  // stesso modo di entrare con Google.
   let risolutoreGoogle = null;
   class GoogleQuandoServe extends A.browserPopupRedirectResolver {
     constructor() {
