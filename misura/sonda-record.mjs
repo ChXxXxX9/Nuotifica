@@ -54,6 +54,28 @@ for (const [j, url] of (fonti.prove ?? []).entries()) {
   const corpo = await scarica(url).catch((e) => `ERRORE ${e.message}`);
   scrivi(`prova-${j + 1}.txt`, corpo);
   riassunto.push(`prova ${j + 1}: ${corpo.length} caratteri`);
+  // Script della pagina (stesso sito) e quelli dei "widget" nominati in data-script: dove prendono i dati?
+  const pagina = new URL(url);
+  const script = new Set([...corpo.matchAll(/<script[^>]+src="([^"]+)"/gi)].map((m) => new URL(m[1], pagina))
+    .filter((u) => u.host === pagina.host).map((u) => u.href));
+  const comune = [...script].find((u) => /\/widgets\/[^/]+\.js/.test(u));
+  if (comune) {
+    for (const m of corpo.matchAll(/data-script="([^"]+)"/gi)) {
+      for (const nome of m[1].split(',')) script.add(comune.replace(/[^/]+\.js(\?.*)?$/, `${nome.trim()}.min.js`));
+    }
+  }
+  const trovati = [];
+  let k = 0;
+  for (const s of script) {
+    k++;
+    // eslint-disable-next-line no-await-in-loop
+    const js = await scarica(s, { tentativi: 1 }).catch(() => '');
+    scrivi(`prova-${j + 1}-script-${k}.txt`, `${s}\n\n${js}`);
+    for (const x of js.matchAll(/["'`]([^"'`\s]{0,200}record[^"'`\s]{0,200})["'`]/gi)) trovati.push(`${k}: ${x[1]}`);
+    for (const x of js.matchAll(/["'`](https?:\/\/[^"'`\s]{3,200})["'`]/gi)) trovati.push(`${k}: ${x[1]}`);
+  }
+  scrivi(`prova-${j + 1}-trovati.txt`, [...new Set(trovati)].join('\n'));
+  riassunto.push(`prova ${j + 1}: ${script.size} script, ${trovati.length} stringhe`);
 }
 scrivi('record.txt', `${riassunto.join('\n')}\n`);
 console.log(`Liste: ${liste.size}; prove: ${(fonti.prove ?? []).length}.`);
