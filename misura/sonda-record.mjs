@@ -77,5 +77,13 @@ for (const [j, url] of (fonti.prove ?? []).entries()) {
   scrivi(`prova-${j + 1}-trovati.txt`, [...new Set(trovati)].join('\n'));
   riassunto.push(`prova ${j + 1}: ${script.size} script, ${trovati.length} stringhe`);
 }
+for (const [j, x] of (fonti.json ?? []).entries()) {
+  // eslint-disable-next-line no-await-in-loop
+  const corpo = await scarica(x.url).catch((e) => `ERRORE ${e.message}`);
+  scrivi(`json-${j + 1}-${x.tipo}-${x.sx}-${x.v}.txt`, corpo);
+  let n = '?';
+  try { n = JSON.parse(corpo)?.records?.length ?? 0; } catch { /* non è JSON */ }
+  riassunto.push(`json ${j + 1}: ${corpo.length} caratteri, ${n} record`);
+}
 scrivi('record.txt', `${riassunto.join('\n')}\n`);
 console.log(`Liste: ${liste.size}; prove: ${(fonti.prove ?? []).length}.`);
