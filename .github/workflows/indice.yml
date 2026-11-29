@@ -18,6 +18,14 @@ on:
         description: '"no" = calcola e controlla soltanto, senza scrivere niente'
         required: false
         default: ''
+      anteprima:
+        description: '"si" = rifai solo l''anteprima per l''admin, con i riferimenti già scritti (pochi MB)'
+        required: false
+        default: ''
+      squadre:
+        description: 'Squadre in più nell''anteprima, per intero (nomi o chiavi separati da virgola)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -36,12 +44,22 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+      - name: Solo anteprima
+        if: ${{ inputs.anteprima == 'si' }}
+        working-directory: controller
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          RTDB_URL: https://nuotifica-default-rtdb.europe-west1.firebasedatabase.app
+          SQUADRE: ${{ inputs.squadre }}
+        run: node src/anteprima-indice.js
       - name: Riferimenti
+        if: ${{ inputs.anteprima != 'si' }}
         id: calcolo
         working-directory: controller
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           RTDB_URL: https://nuotifica-default-rtdb.europe-west1.firebasedatabase.app
+          SQUADRE: ${{ inputs.squadre }}
         run: |
           mkdir -p "$RUNNER_TEMP/esiti"
           OPZIONI=""
@@ -49,7 +67,7 @@ jobs:
           if [ "${{ inputs.scrivi }}" = "no" ]; then OPZIONI="$OPZIONI --senza-scrivere"; fi
           node --max-old-space-size=6000 src/riferimenti-indice.js "$RUNNER_TEMP/esiti" $OPZIONI
       - name: Esiti (solo cifrati)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && inputs.anteprima != 'si' }}
         run: |
           cat > "$RUNNER_TEMP/pub.pem" <<'CHIAVE'
           -----BEGIN PUBLIC KEY-----

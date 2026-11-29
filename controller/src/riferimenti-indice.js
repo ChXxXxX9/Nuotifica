@@ -13,17 +13,15 @@ import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { leggiAccountServizio, creaGestoreToken, creaClientGoogle } from './google.js';
 import { trovaUrlRtdb, creaRtdb } from './rtdb.js';
-import { creaFirestore, comeData } from './firestore.js';
+import { creaFirestore } from './firestore.js';
 import { punti, tabella } from './punti.js';
 import { stagione } from './gare.js';
 import { oggiRoma } from './tempi.js';
 import { chiaveSquadra } from './ricerca.js';
 import { caricaPrivato, eNascosto } from './nascosti.js';
 import { datiClassificaIndice, PRIMA_STAGIONE as PRIMA_NOTTE } from './graduatorie.js';
-import { squadraDaStagioni, indiciSquadraSempre } from './dati-italia.js';
-import {
-  punteggiGare, indiceDaPunteggi, indiciSquadraStagione, bonusStagione,
-} from './indice-cloro.js';
+import { anteprimaSquadre, SQUADRE_ANTEPRIMA, squadreChieste } from './anteprima-indice.js';
+import { punteggiGare, indiceDaPunteggi, bonusStagione } from './indice-cloro.js';
 
 export const IN_CORSO = Number(process.env.STAGIONE_IN_CORSO || stagione(oggiRoma(new Date().toISOString())));
 export const ULTIMA_CONCLUSA = IN_CORSO - 1;
@@ -1070,69 +1068,16 @@ export function classificheLazio(record, adesso) {
   }));
 }
 
-const RIGHE_ANTEPRIMA = 20;
-const SQUADRE_ANTEPRIMA = 8;
-
-/**
- * Anteprima per l'admin (privato/anteprimaIndice): le squadre del Lazio con più atleti di Categoria nell'ultima
- * stagione conclusa, con l'indice della stagione e "di sempre" (codice dell'app). Prima del cambio (29/11/2026)
- * c'era accanto anche l'indice di prima, per confrontare.
- */
-export async function anteprimaSquadre({ rtdb, record, doc, adesso }) {
+/** Le squadre del Lazio con più atleti di Categoria nell'ultima stagione conclusa, per l'anteprima dell'admin. */
+function sceltePerAnteprima(record) {
   const conta = new Map();
   for (const r of record) {
     if (r.st !== ULTIMA_CONCLUSA || r.reg !== LAZIO || !r.cat || !r.soc) continue;
     conta.set(r.soc, (conta.get(r.soc) ?? 0) + 1);
   }
-  const scelte = [...conta].sort((p, q) => q[1] - p[1]).slice(0, SQUADRE_ANTEPRIMA);
-  const indice = { ...doc, conclusa: ULTIMA_CONCLUSA };
-  const squadre = [];
-  for (const [nome] of scelte) {
-    const id = chiaveSquadra(nome);
-    const grezzo = await rtdb.leggi(`sqs/${id}`);
-    const sq = squadraDaStagioni(grezzo);
-    if (!sq) continue;
-    const membri = new Map(sq.m.map((r) => {
-      const [k, n, y, sx, da, a] = String(r).split('|');
-      return [k, {
-        n, y: Number(y) || null, sx, da, a,
-      }];
-    }));
-    const nomeDi = (k) => membri.get(k)?.n ?? k;
-    const st = String(ULTIMA_CONCLUSA);
-    const tab = sq.stagioni[st]?.t ?? {};
-    const nuoviStagione = indiciSquadraStagione(tab, membri, st, doc.rif, bonusStagione(doc.rif, st, doc.bonus))
-      .filter((v) => !eNascosto(v.k));
-    const nuoviSempre = indiciSquadraSempre(sq, indice, ULTIMA_CONCLUSA).filter((v) => !eNascosto(v.k));
-    const riga = (v) => ({
-      n: nomeDi(v.k),
-      y: membri.get(v.k)?.y ?? null,
-      sx: v.sx,
-      valore: v.valore,
-      completo: v.completo,
-      ...(v.gare ? { gare: v.gare.join(' ') } : {}),
-      ...(v.stagioni != null ? { stagioni: v.stagioni, inCorso: !!v.inCorso } : {}),
-    });
-    const elenco = (voci) => [
-      ...voci.filter((v) => v.completo).slice(0, RIGHE_ANTEPRIMA).map(riga),
-      ...voci.filter((v) => !v.completo).slice(0, 3).map(riga),
-    ];
-    squadre.push({
-      n: sq.n,
-      stagione: {
-        st,
-        atleti: nuoviStagione.length,
-        senzaMinimo: nuoviStagione.filter((v) => !v.completo).length,
-        righe: elenco(nuoviStagione),
-      },
-      sempre: {
-        atleti: nuoviSempre.length,
-        senzaMinimo: nuoviSempre.filter((v) => !v.completo).length,
-        righe: elenco(nuoviSempre),
-      },
-    });
-  }
-  return { agg: comeData(adesso), stagione: String(ULTIMA_CONCLUSA), squadre };
+  const extra = squadreChieste(process.env.SQUADRE ?? '');
+  const lazio = [...conta].sort((p, q) => q[1] - p[1]).slice(0, SQUADRE_ANTEPRIMA).map(([nome]) => chiaveSquadra(nome));
+  return [...extra.map((id) => ({ id, intera: true })), ...lazio.filter((id) => !extra.includes(id)).map((id) => ({ id }))];
 }
 
 /* ---------- uscite (solo numeri) ---------- */
@@ -1272,7 +1217,7 @@ async function principale() {
   for (let s = PRIMA_NOTTE; s <= IN_CORSO; s++) for (const sx of ['M', 'F']) await db.elimina(`classifiche/${s}-indice-${sx}`);
   // Anteprima delle squadre del Lazio, solo per l'admin.
   const anteprima = await anteprimaSquadre({
-    rtdb, record: x.record, doc, adesso,
+    rtdb, scelte: sceltePerAnteprima(x.record), indice: doc, conclusa: ULTIMA_CONCLUSA, adesso,
   });
   await db.scrivi('privato/anteprimaIndice', anteprima);
   scrivi('esito.json', JSON.stringify({

@@ -186,3 +186,29 @@ test('riassunto della squadra: indice di sempre nuovo (ic3)', () => {
   assert.equal(b.completo, false);
   assert.equal(riassuntoSquadra(doc).ic3, undefined);
 });
+
+test('indice di squadra di sempre: migliori prestazioni di sempre, gara per gara, solo da Categoria', async () => {
+  const { indiciSquadraMigliori, migliorePerGara } = await import('../src/indice-cloro.js');
+  assert.deepEqual(migliorePerGara([[['100SL', 500], ['200SL', 450]], [['100SL', 480], ['50SL', 300]]]), [['100SL', 500], ['200SL', 450], ['50SL', 300]]);
+  // Aldo (2000): 3 gare in 3 stagioni diverse, ognuna con la Z della sua stagione (finta: 0 nel 2023, 5 nel 2025).
+  // Marco (2012): nel 2025 ha 14 anni (Categoria), nel 2024 ne aveva 13 (Esordiente): quella stagione non conta.
+  const info = new Map([['aldo', { y: 2000, sx: 'M' }], ['marco', { y: 2012, sx: 'M' }]]);
+  const tabelle = {
+    2023: { '50|100SL|M': [`aldo|${tempoDa(600, '100SL')}|2024-01-10`] },
+    2024: { '50|200SL|M': [`aldo|${tempoDa(550, '200SL')}|2025-01-10`, `marco|${tempoDa(900, '200SL')}|2025-01-10`] },
+    2025: {
+      '50|400SL|M': [`aldo|${tempoDa(500, '400SL')}|2026-01-10`],
+      '50|100SL|M': [`aldo|${tempoDa(400, '100SL')}|2026-01-10`, `marco|${tempoDa(300, '100SL')}|2026-01-10`],
+    },
+  };
+  const voci = indiciSquadraMigliori(tabelle, info, RIF, () => RIF.B);
+  const aldo = voci.find((v) => v.k === 'aldo');
+  assert.equal(aldo.completo, true);
+  assert.deepEqual(aldo.gare, ['100SL', '200SL', '400SL']);
+  // 600 (2023, Z 0), 550 (2024, Z 0), 505 (2025, Z 5) → 300 + 165 + 101 = 566
+  assert.ok(Math.abs(aldo.valore - 566) <= 1);
+  const marco = voci.find((v) => v.k === 'marco');
+  assert.equal(marco.completo, false);
+  assert.deepEqual(marco.gare, ['100SL']);
+  assert.deepEqual(voci.map((v) => v.k), ['aldo', 'marco']);
+});

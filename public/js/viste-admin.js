@@ -871,33 +871,79 @@ async function indice() {
   const x = await api.leggiAnteprimaIndice?.();
   if (!qui()) return;
   const agg = x?.agg?.toDate ? x.agg.toDate() : x?.agg ? new Date(x.agg) : null;
-  const elenco = (righe, sempre) => {
+  // A destra: l'indice di sempre che l'app mostra adesso (media delle stagioni), o quello di prima del cambio.
+  const etichetta = x?.confronto === 'media delle stagioni' ? 'ora' : 'prima';
+  const elenco = (righe) => {
     let pos = 0;
     return `<ol class="classifica" style="margin-top:8px">${righe.map((r) => {
       if (r.completo) pos++;
-      const dettaglio = sempre
+      const dettaglio = r.stagioni != null
         ? (r.completo ? `${r.stagioni} ${r.stagioni === 1 ? 'stagione piena' : 'stagioni piene'}${r.inCorso ? ' · stagione in corso' : ''}` : '')
         : (r.gare ?? '').split(' ').filter(Boolean).map((c) => nomeGara(c, { breve: true })).join(', ');
       return `
       <li>
         <span class="pos">${r.completo ? `<b>${pos}</b>` : '<b>–</b>'}</span>
         <span class="chi"><b>${esc(r.n)}</b><small>${esc([r.y, r.sx, dettaglio].filter(Boolean).join(' · '))}${r.completo ? '' : '<br>Non ha le gare minime per entrare in classifica'}</small></span>
-        <span class="quanto"><b>${r.valore}</b>${r.vecchio !== undefined ? `<small>prima ${r.vecchio ?? '–'}</small>` : ''}</span>
+        <span class="quanto"><b>${r.valore}</b>${r.vecchio !== undefined ? `<small>${etichetta} ${r.vecchio ?? '–'}</small>` : ''}</span>
       </li>`;
     }).join('')}</ol>`;
   };
   disegna(pagina('indice', !x ? '<p class="nota">L\'anteprima non c\'è ancora: la scrive il workflow "Indice Cloro".</p>' : `
-    <p class="intro">Anteprima dell'Indice Cloro sulle squadre del Lazio, solo per te: la rifà il workflow "Indice Cloro" quando ricalcola i riferimenti (a fine stagione). Per ogni squadra i primi 20 e, in fondo, qualcuno senza le gare minime.${(x.squadre ?? []).some((sq) => sq.stagione.righe.some((r) => r.vecchio !== undefined)) ? ' A destra, "prima" è l\'indice di prima del cambio.' : ''}${agg ? ` Calcolata ${esc(quando(agg))}.` : ''}</p>
-    ${(x.squadre ?? []).map((sq) => `
+    <p class="intro">Anteprima dell'Indice Cloro sulle squadre del Lazio, solo per te. "Di sempre": per ogni gara il punteggio più alto di tutti gli anni da Categoria con la squadra, poi 50/30/20. Per ogni squadra i primi 20 e, in fondo, qualcuno senza le gare minime (le squadre chieste apposta, per intero).${(x.squadre ?? []).some((sq) => sq.sempre.righe.some((r) => r.vecchio !== undefined)) ? ` A destra, "${etichetta}" è ${etichetta === 'ora' ? 'l\'indice di sempre che l\'app mostra adesso (media delle stagioni)' : 'l\'indice di prima del cambio'}.` : ''}${agg ? ` Calcolata ${esc(quando(agg))}.` : ''}</p>
+    ${(x.squadre ?? []).map((sq, i) => `
       <section class="sezione">
-        <div class="sezione-testa"><h2 class="sezione-titolo">${esc(sq.n)}</h2></div>
+        <div class="sezione-testa"><h2 class="sezione-titolo">${esc(sq.n)}</h2>${sq.intera ? '<span class="nota">per intero</span>' : ''}</div>
         <h3 class="sezione-titolo" style="font-size:15px">Della stagione ${esc(nomeStagione(sq.stagione.st))}</h3>
         <p class="nota">${sq.stagione.atleti} atleti di Categoria, ${sq.stagione.senzaMinimo} senza le gare minime.</p>
-        ${elenco(sq.stagione.righe, false)}
+        ${elenco(sq.stagione.righe)}
         <h3 class="sezione-titolo" style="font-size:15px;margin-top:14px">Di sempre</h3>
-        <p class="nota">${sq.sempre.atleti} atleti, ${sq.sempre.senzaMinimo} senza nemmeno una stagione piena.</p>
-        ${elenco(sq.sempre.righe, true)}
-      </section>`).join('')}`), null, { classeBody: 'senza-tab' });
+        <p class="nota">${sq.sempre.atleti} atleti, ${sq.sempre.senzaMinimo} senza le gare minime.</p>
+        ${sq.intera ? `
+        <div class="confronta-lista" data-confronta="${i}">
+          <label class="campo">Confronta con una lista fatta a mano (una riga per atleta: nome e indice di sempre)
+            <textarea rows="5" placeholder="Rossi Mario 612"></textarea>
+          </label>
+          <button type="button" class="bottone bottone-piccolo">Confronta</button>
+          <div class="nota" data-esito-confronto></div>
+        </div>` : ''}
+        ${elenco(sq.sempre.righe)}
+      </section>`).join('')}`), (el) => {
+    el.querySelectorAll('[data-confronta]').forEach((box) => {
+      box.querySelector('button').addEventListener('click', () => {
+        const sq = x.squadre[Number(box.dataset.confronta)];
+        box.querySelector('[data-esito-confronto]').innerHTML = confrontaLista(box.querySelector('textarea').value, sq.sempre.righe);
+      });
+    });
+  }, { classeBody: 'senza-tab' });
+}
+
+/** Chiave di un nome che non dipende dall'ordine (Nome Cognome o Cognome Nome), dagli accenti e dalla punteggiatura. */
+const chiaveNome = (t) => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z ]/g, ' ')
+  .split(/\s+/).filter((p) => p.length > 1).sort().join(' ');
+
+/** Confronto tra una lista incollata ("nome … numero" per riga) e l'indice di sempre calcolato: differenze atleta per atleta. */
+function confrontaLista(testo, righe) {
+  const calcolati = new Map(righe.map((r) => [chiaveNome(r.n), r]));
+  const coppie = [];
+  const mancanti = [];
+  for (const linea of String(testo).split('\n').map((l) => l.trim()).filter(Boolean)) {
+    // L'indice è l'ultimo numero tra 50 e 1500 (così anni di nascita e posizioni non contano).
+    const numeri = (linea.match(/\d+/g) ?? []).map(Number).filter((n) => n >= 50 && n <= 1500);
+    const valore = numeri[numeri.length - 1];
+    const nome = linea.replace(/\d+/g, ' ');
+    const r = calcolati.get(chiaveNome(nome));
+    if (r && valore != null) coppie.push({ n: r.n, mano: valore, app: r.valore, d: r.valore - valore });
+    else mancanti.push(linea);
+  }
+  if (!coppie.length) return 'Nessun atleta trovato: controlla che ci siano nome, cognome e numero su ogni riga.';
+  const assoluti = coppie.map((c) => Math.abs(c.d));
+  const media = assoluti.reduce((a, b) => a + b, 0) / assoluti.length;
+  const entro = (n) => assoluti.filter((d) => d <= n).length;
+  const peggiori = [...coppie].sort((a, b) => Math.abs(b.d) - Math.abs(a.d)).slice(0, 10);
+  return `<p><b>${coppie.length} atleti confrontati</b>: differenza media ${media.toLocaleString('it-IT', { maximumFractionDigits: 1 })} punti, massima ${Math.max(...assoluti)}; entro 5 punti ${entro(5)}, entro 10 punti ${entro(10)}.</p>
+    <p>Le differenze più grandi (app − lista):</p>
+    <ul>${peggiori.map((c) => `<li>${esc(c.n)}: lista ${c.mano}, app ${c.app} (${c.d > 0 ? '+' : ''}${c.d})</li>`).join('')}</ul>
+    ${mancanti.length ? `<p>Non trovati nell'app (${mancanti.length}): ${esc(mancanti.slice(0, 15).join(' · '))}${mancanti.length > 15 ? ' …' : ''}</p>` : ''}`;
 }
 
 /* ---------- utenti ---------- */

@@ -138,7 +138,46 @@ export function indiciSquadraStagione(tabelle, info, st, rif, bonus) {
 }
 
 /**
- * Indice di squadra "di sempre" di un atleta: media delle stagioni piene (da Categoria, almeno 3 gare diverse
+ * Migliori prestazioni di sempre: per ogni gara il punteggio più alto tra più elenchi [[gara, punteggio], …]
+ * (uno per stagione, ognuno già calcolato con i riferimenti della sua stagione). Torna [[gara, punteggio], …].
+ */
+export function migliorePerGara(elenchi) {
+  const m = new Map();
+  for (const f of elenchi) for (const [c, x] of f) if (!m.has(c) || x > m.get(c)) m.set(c, x);
+  return [...m];
+}
+
+/**
+ * Indice di squadra "di sempre" (decisione di Christian del 29/11): per ogni gara il punteggio più alto di tutte
+ * le stagioni da Categoria con la squadra, stagione in corso compresa, poi 50/30/20 delle 3 gare diverse migliori,
+ * anche di stagioni diverse. Può solo salire. `tabellePerStagione`: { stagione: tabelle della squadra };
+ * `info`: Map chiave -> { y, sx }; `bonusDi(st)`: i bonus età della stagione. Torna [{ k, sx, valore, completo, gare }]
+ * in ordine di classifica (in fondo chi ha meno di 3 gare diverse).
+ */
+export function indiciSquadraMigliori(tabellePerStagione, info, rif, bonusDi) {
+  const per = new Map();
+  for (const [st, tabelle] of Object.entries(tabellePerStagione ?? {})) {
+    const bonus = bonusDi(st);
+    if (!bonus) continue;
+    for (const [k, risultati] of tempiPerAtleta(tabelle)) {
+      const a = info.get(k);
+      if (!a?.y || !a.sx || !eCategoriaIndice(a.sx, etaStagione(a.y, st))) continue;
+      const f = punteggiGare(risultati, a, st, rif, bonus);
+      if (!f.length) continue;
+      if (!per.has(k)) per.set(k, { sx: a.sx, elenchi: [] });
+      per.get(k).elenchi.push(f);
+    }
+  }
+  const voci = [];
+  for (const [k, { sx, elenchi }] of per) {
+    const x = indiceDaPunteggi(migliorePerGara(elenchi));
+    if (x) voci.push({ k, sx, ...x });
+  }
+  return ordinaClassifica(voci);
+}
+
+/**
+ * (Fino al cambio del 29/11, poi da togliere.) Indice di squadra "di sempre" di un atleta: media delle stagioni piene (da Categoria, almeno 3 gare diverse
  * con la squadra). La stagione in corso entra appena alza la media; chi non ha stagioni concluse con la
  * squadra usa quella in corso. `stagioni`: [{ st, valore, completo, cat }].
  */
