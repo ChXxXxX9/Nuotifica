@@ -116,6 +116,40 @@ test('personali e stagionali: PB solo se migliora, badge ricordati tra un giro e
   assert.equal([...tre.documenti.values()][0].eventi[0].b[0].r[0].b, 'SB');
 });
 
+test('personali e stagionali dallo storico: una rilettura non toglie i PB, i turni contano in ordine', () => {
+  const gara = { id: 'g1', nome: 'Prova', luogo: 'Roma', dal: '2026-11-07', vasca: 25 };
+  const riga = (id, ms, turno, data = '2026-11-07') => ({
+    id, categoria: 'RAGAZZI MASCHI', sesso: 'M', gara: leggiGara('100 m Stile Libero'), turno,
+    batteria: 1, corsia: 4, posizione: 1, ms, stato: null, data,
+    atleta: { chiave: 'ferri-luca-2012', nome: 'Luca Ferri', anno: 2012, naz: 'ITA', codice: '1' },
+    societa: 'Aurora', parziali: [],
+  });
+  // I primati contengono già il tempo della batteria (gara letta prima): con i primati il PB si perdeva.
+  const primati = new Map([['primati/25-100SL-M', { 'ferri-luca-2012': '62450|62450|2026' }]]);
+  const storia = new Map([['ferri-luca-2012', [
+    { c: '100SL', v: 25, t: 63_000, d: '2026-10-11' },
+    { c: '100SL', v: 25, t: 62_450, d: '2026-11-07', i: 'g1|r1' }, // questa stessa gara: non conta
+    { c: '100SL', v: 50, t: 61_000, d: '2026-09-01' }, // altra vasca
+  ]]]);
+  const uno = costruisciSede({
+    gara, sede: 'abcdef1234', piscina: 'P', righe: [riga('r2', 62_100, '002'), riga('r1', 62_450, '001')], primati, storia, ricalcola: true,
+  });
+  const righe = [...uno.documenti.values()][0].eventi[0].b.flatMap((b) => b.r);
+  const per = Object.fromEntries(righe.map((x) => [x.t, x]));
+  assert.equal(per[62_450].b, 'PB');
+  assert.equal(per[62_450].dp, -550);
+  assert.equal(per[62_100].b, 'PB'); // la finale migliora la batteria
+  assert.equal(per[62_100].dp, -350);
+  assert.equal(uno.nuove.length, 0); // ricalcolo: niente notifiche né schede
+  assert.equal(uno.atleti.size, 0);
+
+  // Senza tempi prima (esordio) niente PB.
+  const due = costruisciSede({
+    gara, sede: 'abcdef1234', piscina: 'P', righe: [riga('r1', 62_450, '001')], primati: new Map(), storia: new Map([['ferri-luca-2012', []]]),
+  });
+  assert.equal([...due.documenti.values()][0].eventi[0].b[0].r[0].b, undefined);
+});
+
 // Firestore finto, con le operazioni usate dal giro delle gare.
 function dbFinto() {
   const docs = new Map();
@@ -209,7 +243,11 @@ test('giro delle gare: primo giro senza notifiche, poi notifica a chi segue l\'a
   await aggiornaGare({ db, fonti, scarica, invio, sito: 'https://x.app', adesso, log: () => {} });
   assert.equal(inviati.length, 0);
 
-  // Terzo giro: il tempo dell'atleta migliora (es. correzione o nuova batteria).
+  // Terzo giro: il tempo dell'atleta migliora, e prima di questa gara aveva un tempo più lento (in un'altra gara).
+  // I PB si decidono con i tempi di PRIMA della gara (una correzione dello stesso tempo non è un personale).
+  db.docs.get(`atleti/${scelta.atleta.chiave}`).r.push({
+    i: 'altra|1', g: 'altra', c: '100DO', v: 25, t: scelta.ms + 2000, d: '2026-10-11',
+  });
   const nuovo = JSON.parse(assoluti);
   for (const gareCat of Object.values(nuovo.results)) {
     for (const batt of Object.values(gareCat)) {

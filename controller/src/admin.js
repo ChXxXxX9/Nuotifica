@@ -101,9 +101,15 @@ export async function eseguiLavori({
         const live = (await db.leggi('meta/live')) ?? {};
         const gara = live.gare?.[l.gara];
         if (!gara) throw new Error('gara non trovata tra quelle in diretta');
-        for (const sede of gara.sedi ?? []) if (live.sedi?.[sede]) live.sedi[sede].firma = null;
+        // Si rilegge e si ricalcolano PB e SB di tutte le righe (senza notifiche), anche se la gara è finita.
+        for (const sede of gara.sedi ?? []) {
+          if (live.sedi?.[sede]) {
+            live.sedi[sede].firma = null;
+            live.sedi[sede].ricalcola = true;
+          }
+        }
         await db.scrivi('meta/live', live);
-        esito = `${(gara.sedi ?? []).length} sedi da rileggere`;
+        esito = `${(gara.sedi ?? []).length} sedi da rileggere, con PB e SB ricalcolati`;
       } else if (l.tipo === 'testi') {
         await db.scrivi('meta/testi', { fatti: {} });
         esito = 'si rileggono a gruppi di 6';
