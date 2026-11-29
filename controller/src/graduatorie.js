@@ -21,6 +21,9 @@ import {
 import {
   aggiungiRiga, risolviOrigini, scaricaItalia, scriviStagione, aggiornaRiassunti,
 } from './italia.js';
+import { indiceStagione, eCategoriaIndice, etaStagione, ordinaClassifica } from './indice-cloro.js';
+import { bonusDi, indiceUnaVolta } from './indice-dati.js';
+import { eNascosto } from './nascosti.js';
 
 export const CODICI = {
   '00': '50SL', '01': '100SL', '02': '200SL', '04': '400SL', '08': '800SL', 15: '1500SL',
@@ -227,7 +230,7 @@ export async function leggiStagione({
   }
   // 4. Classifiche del Lazio per l'app (gara per gara e Indice Cloro), con i movimenti per la stagione in corso.
   const classifiche = lazio.size ? await scriviClassifiche({
-    db, atleti: lazio, st, adesso,
+    db, atleti: lazio, st, adesso, indice: rtdb ? await indiceUnaVolta(rtdb) : null,
   }) : 0;
   log(`Graduatorie ${st}: ${richieste} richieste, ${atleti.size} atleti (${nuovi.size} nuovi), ${primati} primati, ${squadre} squadre, ${classifiche} classifiche.`);
   return {
@@ -305,13 +308,48 @@ export function indiceCloro(risultati = []) {
 }
 
 /**
+ * Classifica del nuovo Indice Cloro (classifiche/{stagione}-indice3-{sesso}): solo atleti di Categoria, righe
+ * "chiave|nome|anno|società|valore|gare[|i]". Prima chi ha 3 gare diverse, in ordine; poi, con "i", chi ne ha
+ * meno: va in fondo, senza posizione. `voci`: [{ k, n, y, s, valore, completo, gare }].
+ * Per la stagione in corso i movimenti (b, bd, p) contano solo le righe con la posizione.
+ */
+export function datiClassificaIndice(voci, vecchio, adesso, corrente) {
+  // A pari valore, in ordine di nome (come le altre classifiche).
+  const ord = ordinaClassifica(voci.filter((v) => !eNascosto(v.k)).sort((a, b) => String(a.n ?? '').localeCompare(String(b.n ?? ''))));
+  const dati = {
+    righe: ord.map((r) => [r.k, r.n ?? '', r.y ?? '', r.s ?? '', r.valore, (r.gare ?? []).join(','), ...(r.completo ? [] : ['i'])].join('|')),
+    agg: comeData(adesso),
+  };
+  if (corrente) {
+    const prima = vecchio ? { ...vecchio, righe: (vecchio.righe ?? []).filter((r) => !String(r).endsWith('|i')) } : null;
+    aggiungiMovimenti(dati, ord.filter((r) => r.completo), prima, adesso);
+  }
+  return dati;
+}
+
+/** Voce della classifica dell'Indice per un atleta di una stagione (null se non è di Categoria o non ha tempi). */
+export function voceIndice({
+  k, n, y, s, sx, risultati,
+}, st, indice) {
+  const anno = Number(y);
+  if (!indice || !anno || !['M', 'F'].includes(sx) || !eCategoriaIndice(sx, etaStagione(anno, st))) return null;
+  const validi = (risultati ?? []).filter((v) => v.tp !== 'p').map((v) => ({ c: v.c, v: Number(v.v), t: Number(v.t) }));
+  const x = indiceStagione(validi, { sx, y: anno }, st, indice.rif, bonusDi(indice, st));
+  return x ? {
+    k, n, y: anno, s, sx, ...x,
+  } : null;
+}
+
+/**
  * classifiche/{stagione}-{vasca}-{gara}-{sesso} e classifiche/{stagione}-indice-{sesso}:
  * righe "chiave|nome|anno|società|valore|data" in ordine. Per la stagione in corso anche
  * b (posizioni della settimana scorsa, per ▲▼ e NUOVO), bd (quando) e p (posizione migliore).
+ * Con `indice` (riferimenti del nuovo Indice Cloro) anche classifiche/{stagione}-indice3-{sesso}.
  */
 export async function scriviClassifiche({
-  db, atleti, st, adesso,
+  db, atleti, st, adesso, indice = null,
 }) {
+  const nuovo = { M: [], F: [] };
   const tabelle = new Map();
   const aggiungi = (chiave, riga) => {
     if (!tabelle.has(chiave)) tabelle.set(chiave, []);
@@ -324,16 +362,21 @@ export async function scriviClassifiche({
         k, n: a.n, y: a.y, s, valore: v.t, d: v.d, tp: v.tp,
       });
     }
-    const indice = indiceCloro(a.risultati);
-    if (indice) {
+    const vecchio = indiceCloro(a.risultati);
+    if (vecchio) {
       aggiungi(`indice-${a.sx}`, {
-        k, n: a.n, y: a.y, s, valore: indice.valore, d: indice.gare.join(','),
+        k, n: a.n, y: a.y, s, valore: vecchio.valore, d: vecchio.gare.join(','),
       });
     }
+    const v3 = voceIndice({
+      k, n: a.n, y: a.y, s, sx: a.sx, risultati: a.risultati,
+    }, st, indice);
+    if (v3) nuovo[a.sx]?.push(v3);
   }
   const corrente = String(st) === stagione(oggiRoma(adesso));
   const percorsi = [...tabelle.keys()].map((x) => `classifiche/${st}-${x}`);
-  const prima = corrente ? await db.leggiTanti(percorsi) : new Map();
+  const percorsi3 = indice ? ['M', 'F'].map((sx) => `classifiche/${st}-indice3-${sx}`) : [];
+  const prima = corrente ? await db.leggiTanti([...percorsi, ...percorsi3]) : new Map();
   const scritture = [];
   for (const [chiave, righe] of tabelle) {
     const percorso = `classifiche/${st}-${chiave}`;
@@ -345,6 +388,11 @@ export async function scriviClassifiche({
     };
     if (corrente) aggiungiMovimenti(dati, righe, prima.get(percorso), adesso);
     scritture.push({ percorso, dati });
+  }
+  for (const [sx, voci] of Object.entries(nuovo)) {
+    if (!indice || !voci.length) continue;
+    const percorso = `classifiche/${st}-indice3-${sx}`;
+    scritture.push({ percorso, dati: datiClassificaIndice(voci, prima.get(percorso), adesso, corrente) });
   }
   await db.scriviTanti(scritture);
   return scritture.length;
@@ -519,7 +567,7 @@ export async function giroGraduatorie({
         db, lazio, st, adesso,
       });
       classifiche = await scriviClassifiche({
-        db, atleti: lazio, st, adesso,
+        db, atleti: lazio, st, adesso, indice: await indiceUnaVolta(rtdb),
       });
       stato.pacchiLazio ??= {};
       stato.pacchiLazio[st] = adesso;

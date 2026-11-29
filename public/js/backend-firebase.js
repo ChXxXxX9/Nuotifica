@@ -592,6 +592,12 @@ export async function creaBackendFirebase(config) {
       return snap.exists() ? snap.data() : { h: [], r: [] };
     }),
 
+    /** Solo admin: anteprima del nuovo Indice Cloro sulle squadre del Lazio (privato/anteprimaIndice). */
+    leggiAnteprimaIndice: () => avvolgi(async () => {
+      const snap = await F.getDoc(F.doc(db, 'privato', 'anteprimaIndice'));
+      return snap.exists() ? snap.data() : null;
+    }),
+
     /** Solo admin: privato/nascosti, privato/inAttesa, privato/soloRisultati ({ chiave: { n, il } }). */
     leggiPrivato: (nome) => avvolgi(async () => {
       const snap = await F.getDoc(F.doc(db, 'privato', nome));

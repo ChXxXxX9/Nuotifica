@@ -2,7 +2,9 @@
 // Per ogni stagione, vasca, sesso e gara si legge prima la graduatoria nazionale (una richiesta);
 // solo se arriva al limite di righe si legge regione per regione. La regione di chi compare solo
 // nella nazionale si ricava dalla sua società.
-import { chiaveAtleta } from './tempi.js';
+import { chiaveAtleta, oggiRoma } from './tempi.js';
+import { stagione } from './gare.js';
+import { indiceUnaVolta } from './indice-dati.js';
 import { eNascosto, fuoriRicerca } from './nascosti.js';
 import { punti } from './punti.js';
 import { comeData } from './firestore.js';
@@ -358,6 +360,9 @@ export async function scriviStagione({
 export async function aggiornaRiassunti({ rtdb, ids, log = console.log }) {
   const coda = [...ids];
   let voci = {};
+  // Nuovo Indice Cloro di sempre (ic3): con i riferimenti del Realtime Database, se ci sono.
+  const ind = await indiceUnaVolta(rtdb);
+  const indice = ind ? { ...ind, conclusa: Number(stagione(oggiRoma(new Date()))) - 1 } : null;
   let fatti = 0;
   const svuota = async () => {
     const pezzo = voci;
@@ -368,7 +373,7 @@ export async function aggiornaRiassunti({ rtdb, ids, log = console.log }) {
     while (coda.length) {
       const id = coda.shift();
       try {
-        const r = riassuntoSquadra(await rtdb.leggi(`sqs/${id}`), punti);
+        const r = riassuntoSquadra(await rtdb.leggi(`sqs/${id}`), punti, indice);
         if (r) {
           voci[`sqx/${id}`] = r;
           fatti++;

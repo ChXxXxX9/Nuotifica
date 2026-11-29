@@ -12,8 +12,12 @@
 //   ann/s{stagione}          Indice annata: { "vasca|gara|sesso|anno": "media dei 10 migliori|quanti" }
 //   c/{nome}~{chiave}        "chiave|nome|anno|società|regione"
 //   sqs/{squadra}/s{stagione} { n, reg, m: "chiave|nome|anno|sesso~…", t: { "vasca|gara|sesso": "chiave|tempo|data[|tipo]~…" } }
-// Questo file è usato sia dall'app sia dal controllore: dipende solo da categorie.js (anche lui in tutte e due).
+// Questo file è usato sia dall'app sia dal controllore: dipende solo da categorie.js e indice-cloro.js
+// (anche loro in tutte e due).
 import { categoria } from './categorie.js';
+import {
+  indiciSquadraStagione, indiceSquadraSempre, bonusStagione, ordinaClassifica,
+} from './indice-cloro.js';
 
 const pulisci = (x) => String(x ?? '').replace(/[|~]/g, ' ').trim();
 const senzaAccenti = (t) => String(t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -187,8 +191,49 @@ export function puntiSquadra(tabelle, punti) {
 
 export const VERSIONE_RIASSUNTO = 3;
 
-/** Il riassunto di una squadra da tutte le sue stagioni (lo prepara il controllore, l'app legge solo questo). */
-export function riassuntoSquadra(doc, punti) {
+/**
+ * Nuovo Indice Cloro "di sempre" degli atleti di una squadra: per ogni atleta la media degli indici delle
+ * stagioni piene (da Categoria, almeno 3 gare diverse per la squadra), con la regola della stagione in corso.
+ * Chi non ha nemmeno una stagione piena va in fondo (completo false) con il suo indice di stagione più alto.
+ * `sq`: da squadraDaStagioni; `indice`: { rif, bonus: { stagione: B } }; `conclusa`: ultima stagione conclusa.
+ * Torna [{ k, sx, valore, completo, stagioni, inCorso }] in ordine di classifica.
+ */
+export function indiciSquadraSempre(sq, indice, conclusa) {
+  const info = new Map(sq.m.map((r) => {
+    const [k, , y, sx] = String(r).split('|');
+    return [k, { y: Number(y) || null, sx }];
+  }));
+  const per = new Map();
+  for (const [st, x] of Object.entries(sq.stagioni ?? {})) {
+    const bonus = bonusStagione(indice.rif, st, indice.bonus);
+    if (!bonus) continue;
+    for (const v of indiciSquadraStagione(x.t, info, st, indice.rif, bonus)) {
+      if (!per.has(v.k)) per.set(v.k, { sx: v.sx, stagioni: [] });
+      per.get(v.k).stagioni.push({
+        st: Number(st), valore: v.valore, completo: v.completo, cat: true,
+      });
+    }
+  }
+  const voci = [];
+  for (const [k, { sx, stagioni }] of per) {
+    const s = indiceSquadraSempre(stagioni, Number(conclusa));
+    voci.push(s ? {
+      k, sx, valore: s.valore, completo: true, stagioni: s.stagioni, inCorso: s.soloInCorso,
+    } : {
+      k, sx, valore: Math.max(...stagioni.map((x) => x.valore)), completo: false, stagioni: 0, inCorso: false,
+    });
+  }
+  return ordinaClassifica(voci);
+}
+
+/** Righe dell'indice di sempre nel riassunto: "chiave|sesso|valore|stagioni piene[|c = solo stagione in corso, i = senza stagioni piene]". */
+const rigaIc3 = (x) => [x.k, x.sx, x.valore, x.stagioni, ...(!x.completo ? ['i'] : x.inCorso ? ['c'] : [])].join('|');
+
+/**
+ * Il riassunto di una squadra da tutte le sue stagioni (lo prepara il controllore, l'app legge solo questo).
+ * Con `indice` ({ rif, bonus, conclusa }, i riferimenti del nuovo Indice Cloro) c'è anche ic3, l'indice di sempre nuovo.
+ */
+export function riassuntoSquadra(doc, punti, indice = null) {
   const sq = squadraDaStagioni(doc);
   if (!sq) return null;
   // Indice Cloro di sempre: con i migliori punti di ogni specialità di tutti gli anni passati in squadra,
@@ -204,6 +249,7 @@ export function riassuntoSquadra(doc, punti) {
     m: sq.m.join('~'),
     t: Object.fromEntries(Object.entries(sq.t).map(([kt, righe]) => [kt, righe.join('~')])),
     ic: ic.map((x) => [x.k, x.sx, x.valore, '', x.gare.join(',')].join('|')).join('~'),
+    ...(indice?.rif ? { ic3: indiciSquadraSempre(sq, indice, indice.conclusa).map(rigaIc3).join('~') } : {}),
   };
 }
 
@@ -222,6 +268,12 @@ export function leggiRiassuntoSquadra(x) {
       const [k, sx, valore, st, gare] = riga.split('|');
       return {
         k, sx, valore: Number(valore), st, gare: String(gare ?? '').split(',').filter(Boolean),
+      };
+    }),
+    ic3: x.ic3 === undefined ? null : elenco(x.ic3).map((riga) => {
+      const [k, sx, valore, stagioni, segno] = riga.split('|');
+      return {
+        k, sx, valore: Number(valore), stagioni: Number(stagioni) || 0, completo: segno !== 'i', inCorso: segno === 'c',
       };
     }),
   };

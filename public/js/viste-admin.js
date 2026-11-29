@@ -19,6 +19,7 @@ import { comprimiFoto } from './viste-privacy.js';
 const SEZIONI = [
   ['panoramica', 'Panoramica'], ['consigli', 'Consigli'], ['annunci', 'Annunci'], ['limiti', 'Tempi limite'],
   ['categorie', 'Categorie'], ['richieste', 'Richieste'], ['segnali', 'Segnali'], ['inattivi', 'Inattivi'], ['nascosti', 'Atleti nascosti'], ['utenti', 'Utenti'],
+  ['indice', 'Indice nuovo'],
 ];
 const NOME_TIPO = {
   idea: 'Idea', problema: 'Problema', altro: 'Altro', errore: 'Errore nei dati',
@@ -53,7 +54,7 @@ export async function vistaAdmin() {
   stato.admin = true;
   const sez = parametriHash().get('sez') ?? 'panoramica';
   const vista = {
-    panoramica, consigli, annunci, limiti, categorie, richieste, segnali, inattivi, nascosti, utenti,
+    panoramica, consigli, annunci, limiti, categorie, richieste, segnali, inattivi, nascosti, utenti, indice,
   }[sez] ?? panoramica;
   try {
     await vista();
@@ -857,6 +858,46 @@ async function inattivi() {
       }
     }));
   }, { classeBody: 'senza-tab' });
+}
+
+/* ---------- anteprima del nuovo Indice Cloro ---------- */
+
+/**
+ * Le squadre del Lazio con il nuovo Indice Cloro, prima che vada online (privato/anteprimaIndice, lo scrive il
+ * workflow "Indice Cloro"): della stagione e di sempre, con l'indice di oggi accanto. Solo per l'admin.
+ */
+async function indice() {
+  caricamento('Carico l\'anteprima dell\'indice…');
+  const x = await api.leggiAnteprimaIndice?.();
+  if (!qui()) return;
+  const agg = x?.agg?.toDate ? x.agg.toDate() : x?.agg ? new Date(x.agg) : null;
+  const elenco = (righe, sempre) => {
+    let pos = 0;
+    return `<ol class="classifica" style="margin-top:8px">${righe.map((r) => {
+      if (r.completo) pos++;
+      const dettaglio = sempre
+        ? (r.completo ? `${r.stagioni} ${r.stagioni === 1 ? 'stagione piena' : 'stagioni piene'}${r.inCorso ? ' · stagione in corso' : ''}` : '')
+        : (r.gare ?? '').split(' ').filter(Boolean).map((c) => nomeGara(c, { breve: true })).join(', ');
+      return `
+      <li>
+        <span class="pos">${r.completo ? `<b>${pos}</b>` : '<b>–</b>'}</span>
+        <span class="chi"><b>${esc(r.n)}</b><small>${esc([r.y, r.sx, dettaglio].filter(Boolean).join(' · '))}${r.completo ? '' : '<br>Non ha le gare minime per entrare in classifica'}</small></span>
+        <span class="quanto"><b>${r.valore}</b><small>oggi ${r.vecchio ?? '–'}</small></span>
+      </li>`;
+    }).join('')}</ol>`;
+  };
+  disegna(pagina('indice', !x ? '<p class="nota">L\'anteprima non c\'è ancora: la scrive il workflow "Indice Cloro".</p>' : `
+    <p class="intro">Anteprima del nuovo Indice Cloro, solo per te: non è ancora online. Per ogni squadra i primi 20 con il nuovo indice e, in fondo, qualcuno senza le gare minime. A destra, "oggi" è l'indice che l'app mostra adesso.${agg ? ` Calcolata ${esc(quando(agg))}.` : ''}</p>
+    ${(x.squadre ?? []).map((sq) => `
+      <section class="sezione">
+        <div class="sezione-testa"><h2 class="sezione-titolo">${esc(sq.n)}</h2></div>
+        <h3 class="sezione-titolo" style="font-size:15px">Della stagione ${esc(nomeStagione(sq.stagione.st))}</h3>
+        <p class="nota">${sq.stagione.atleti} atleti di Categoria, ${sq.stagione.senzaMinimo} senza le gare minime.</p>
+        ${elenco(sq.stagione.righe, false)}
+        <h3 class="sezione-titolo" style="font-size:15px;margin-top:14px">Di sempre</h3>
+        <p class="nota">${sq.sempre.atleti} atleti, ${sq.sempre.senzaMinimo} senza nemmeno una stagione piena.</p>
+        ${elenco(sq.sempre.righe, true)}
+      </section>`).join('')}`), null, { classeBody: 'senza-tab' });
 }
 
 /* ---------- utenti ---------- */

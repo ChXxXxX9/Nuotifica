@@ -1,0 +1,85 @@
+name: Indice Cloro
+
+# Riferimenti del nuovo Indice Cloro (src/riferimenti-indice.js): una volta a stagione, quando c'è una
+# stagione conclusa nuova (il 15 di ogni mese si controlla, e si rifà solo se serve), oppure a mano.
+# Legge i dati di tutta Italia dal Realtime Database, calcola i riferimenti, li controlla con il codice
+# dell'app e li scrive (ic/ nel Realtime Database, classifiche del Lazio, anteprima per l'admin).
+# Nel riassunto solo numeri; le tabelle escono solo cifrate. Poi rifà i riassunti di tutte le squadre.
+on:
+  schedule:
+    - cron: '23 3 15 * *'
+  workflow_dispatch:
+    inputs:
+      forza:
+        description: '"si" = rifai anche se la stagione conclusa è la stessa (e scrivi anche se la continuità non passa)'
+        required: false
+        default: ''
+      scrivi:
+        description: '"no" = calcola e controlla soltanto, senza scrivere niente'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: indice-cloro
+  cancel-in-progress: false
+
+jobs:
+  indice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Riferimenti
+        id: calcolo
+        working-directory: controller
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          RTDB_URL: https://nuotifica-default-rtdb.europe-west1.firebasedatabase.app
+        run: |
+          mkdir -p "$RUNNER_TEMP/esiti"
+          OPZIONI=""
+          if [ "${{ inputs.forza }}" = "si" ]; then OPZIONI="$OPZIONI --forza"; fi
+          if [ "${{ inputs.scrivi }}" = "no" ]; then OPZIONI="$OPZIONI --senza-scrivere"; fi
+          node --max-old-space-size=6000 src/riferimenti-indice.js "$RUNNER_TEMP/esiti" $OPZIONI
+      - name: Esiti (solo cifrati)
+        if: ${{ !cancelled() }}
+        run: |
+          cat > "$RUNNER_TEMP/pub.pem" <<'CHIAVE'
+          -----BEGIN PUBLIC KEY-----
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAqm39n6Y/tgiSblTY0JoX
+          n7VpWtMMXHDnP6rlr0H5+5JroOtu3+kt9QkPrY8PJ4S9Ewz+Px/iIgoVBGRtV+gx
+          ekcjqyE8HZvq0vJRJRv6nmzaBlKBuU1pCpb+pUoLz9Tuf9YmW7ha49fJ6PAK+mb0
+          ISa8tmtVAvqI6Ekaq+8uJbd+nf7PCXX5jvaAiikAPUtrgAtPz50oCsMfNBEnV8YP
+          lEvA63uoABWLqS+1A8XEFSsm7L6RgmtuV/ivtNw1TImSObTaCt3TidA+Qq78HFtT
+          lemj8na6M1oI4u7nL6FVHqP1f0+Wkc0V+aV6Ddi7OLRp2czwFQN0e9hGxSGKa/uv
+          T1cpczZyyMb4AB2pyQiLrwytqZfSS/MqFBlmm06jNzCQq3j5W93FI2Povx/TMJH2
+          aIPxLAUXBgMOuCcdjiYYyIr38azln4JMDEjUkloPhuLlaU+cuFcMGkdf8GVDKSyS
+          /NbotyFrJaG5rU7klUl/wD1GVjdxvx7HRMRMtAeF92ENAgMBAAE=
+          -----END PUBLIC KEY-----
+          CHIAVE
+          cd "$RUNNER_TEMP"
+          tar czf esiti.tgz esiti
+          openssl rand -out k.bin 32
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in esiti.tgz -out esiti.tgz.enc -pass file:k.bin
+          openssl pkeyutl -encrypt -pubin -inkey pub.pem -pkeyopt rsa_padding_mode:oaep -in k.bin -out k.bin.enc
+          mkdir cifrati && mv esiti.tgz.enc k.bin.enc cifrati/
+          rm -rf esiti esiti.tgz k.bin
+          cd cifrati
+          git init -q -b indice-esiti
+          git config user.name "Cloro"
+          git config user.email "noreply@cloro.web.app"
+          git add -A
+          git commit -qm "Esiti cifrati"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" indice-esiti
+      - name: Riassunti di tutte le squadre con l'indice nuovo
+        if: ${{ steps.calcolo.outputs.scritto == 'si' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/actions/workflows/graduatorie.yml/dispatches" -f ref=main -f 'inputs[lavoro]=squadre'

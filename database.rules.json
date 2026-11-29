@@ -30,6 +30,9 @@
         ".read": "auth != null"
       }
     },
+    "ic": {
+      ".read": "auth != null"
+    },
     "cl": {
       "$classifica": {
         ".read": "auth != null"
