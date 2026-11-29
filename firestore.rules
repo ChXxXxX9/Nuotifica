@@ -180,6 +180,12 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Sezione Record: record in vigore e tempi da record in attesa (li scrive solo il controllore).
+    match /record/{doc} {
+      allow read: if registrato();
+      allow write: if false;
+    }
+
     // Gare, risultati, schede atleta e indice di ricerca: solo per chi ha fatto l'accesso.
     match /gare/{gara} {
       allow read: if registrato();

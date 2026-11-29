@@ -5,7 +5,7 @@ import {
 import {
   stato, api, backendCaricato, modoDemo, pocoMovimento, esc, memoria, dispositivo, percorso,
   avviso, mostraErrore, conAttesa, ICONE, tessera, barraTop, tabBar, piede, disegna, caricamento,
-  paginaErrore, conCache, radice, deveInstallare, impostaNascosti, eNascosto, BETA,
+  paginaErrore, conCache, radice, deveInstallare, impostaNascosti, eNascosto, BETA, giaInCache,
 } from './nucleo.js';
 import {
   tempo, nomeGara, periodo, quando, inCorso, iniziali, giorno, oggi, stagioneCorrente,
@@ -19,7 +19,7 @@ import {
   vistaAtleti, vistaAtleta, leggiSeguiti, leggiAtleta, seguiAtleta,
 } from './viste-atleti.js';
 import { forseBenvenuto } from './benvenuto.js';
-import { avvisoNuovoIndice } from './spiegazioni.js';
+import { avvisoNuovoIndice, avvisoRecord } from './spiegazioni.js';
 import {
   vistaSoloApp, gestisciTrasloco,
 } from './installazione.js';
@@ -30,20 +30,49 @@ import { impostaRegoleCategorie } from './formato.js';
 import { vistaSquadre, vistaSquadra } from './viste-squadre.js';
 import { PAGINE_LEGALI, vistaTestoLegale } from './testi-legali.js';
 import { vistaRichiesta } from './viste-privacy.js';
+import { vistaRecord, recordNuovi } from './viste-record.js';
+import { leggiRecord } from './etichette-limiti.js';
 
 const DATA_TRASLOCO = Date.parse('2026-11-16T00:00:00+01:00');
 // Quando è andato online il nuovo Indice Cloro: chi aveva già un account vede una volta l'avviso "Nuovo Indice Cloro".
 const DATA_INDICE_NUOVO = Date.parse('2026-11-29T08:00:00+01:00');
 const AVVISO_INDICE = 'indice3';
+// Sezione Record (Parte E): l'annuncio una volta sola, a chi aveva già un account quando è uscita.
+const DATA_RECORD = Date.parse('2026-11-30T00:00:00+01:00');
+const AVVISO_RECORD = 'record1';
+
+const giaVisto = (id, uid) => (memoria('visti-avvisi') ?? []).includes(`${id}:${uid}`) || (stato.profilo?.visti ?? []).includes(id);
+const segnaAvvisoVisto = (id, uid) => {
+  memoria('visti-avvisi', [...new Set([...(memoria('visti-avvisi') ?? []), `${id}:${uid}`])]);
+  stato.profilo = { ...stato.profilo, visti: [...new Set([...(stato.profilo?.visti ?? []), id])] };
+  api.segnaVisto?.(uid, id).catch(() => {});
+};
+
+/** L'annuncio della sezione Record, una volta sola per account (dopo quello dell'Indice, mai insieme). */
+function forseAvvisoRecord(creato) {
+  const uid = stato.utente?.uid;
+  if (!uid || !stato.profilo || giaVisto(AVVISO_RECORD, uid)) return;
+  if (creato && creato >= DATA_RECORD) return;
+  setTimeout(() => {
+    if (document.querySelector('.benvenuto, dialog[open]')) return;
+    avvisoRecord({ quandoVisto: () => segnaAvvisoVisto(AVVISO_RECORD, uid) });
+  }, 900);
+}
 
 /** L'avviso "Nuovo Indice Cloro", una volta sola per account (anche da un altro telefono: profilo.visti). */
 function forseAvvisoIndice(creato) {
   const uid = stato.utente?.uid;
   if (!uid || !stato.profilo) return;
   const visti = memoria('visti-avvisi') ?? [];
-  if (visti.includes(`${AVVISO_INDICE}:${uid}`) || (stato.profilo.visti ?? []).includes(AVVISO_INDICE)) return;
+  if (visti.includes(`${AVVISO_INDICE}:${uid}`) || (stato.profilo.visti ?? []).includes(AVVISO_INDICE)) {
+    forseAvvisoRecord(creato);
+    return;
+  }
   // Chi si è iscritto dopo il cambio non ha mai visto l'indice di prima.
-  if (creato && creato >= DATA_INDICE_NUOVO) return;
+  if (creato && creato >= DATA_INDICE_NUOVO) {
+    forseAvvisoRecord(creato);
+    return;
+  }
   setTimeout(() => {
     // Mai sopra un'altra finestra (il benvenuto, una spiegazione): ci si riprova la prossima volta.
     if (document.querySelector('.benvenuto, dialog[open]')) return;
@@ -809,6 +838,7 @@ async function vistaPerTe() {
     const voci = [
       ['avvisi', ICONE.campana, 'Avvisi del Comitato', nuovi ? `${nuovi} da vedere` : 'Ammessi, start list, orari'],
       ['limiti', ICONE.cronometro, 'Tempi limite', 'Chi li ha presi e quanto manca'],
+      ['record', ICONE.coppa, 'Record', recordNuovi(giaInCache('record')) ? 'Record nuovi da vedere' : 'Mondiali, europei e italiani'],
       ['classifiche', ICONE.barre, 'Classifiche', 'Graduatorie del Lazio e d\'Italia'],
       ['squadre', ICONE.persone, 'Squadre', 'Atleti, migliori tempi, staffette'],
       ['quanto-vale', ICONE.stella, 'Quanto vale?', 'Punti e posizione di un tempo'],
@@ -818,7 +848,7 @@ async function vistaPerTe() {
       <section class="sezione">
         <div class="sezione-testa"><h2 class="sezione-titolo">Sezioni</h2></div>
         <div class="griglia-sezioni">${voci.map(([id, icona, nome, sotto]) => `
-          <a class="tessera-sezione ${id === 'avvisi' && nuovi ? 'con-novita' : ''}" href="#/${id}">${icona}<b>${esc(nome)}</b><small>${esc(sotto)}</small></a>`).join('')}
+          <a class="tessera-sezione ${(id === 'avvisi' && nuovi) || (id === 'record' && recordNuovi(giaInCache('record'))) ? 'con-novita' : ''}" href="#/${id}">${icona}<b>${esc(nome)}</b><small>${esc(sotto)}</small></a>`).join('')}
         </div>
       </section>`;
   };
@@ -895,6 +925,8 @@ async function vistaPerTe() {
   ]);
   salvaCopia();
   if (!seguitiSubito) quandoLibero(() => seguiti().then(salvaCopia).catch(() => {}), 800);
+  // Record nuovi (riquadro "Record" della Home): quando il telefono è libero, una lettura ogni 10 minuti.
+  quandoLibero(() => leggiRecord().then((d) => { if (recordNuovi(d) && percorso() === '') ridisegna(true); }).catch(() => {}), 1500);
   // Quando il telefono è libero si preparano le schede degli atleti seguiti: aprirle sarà immediato.
   if (!stato.precaricati) {
     stato.precaricati = true;
@@ -1114,6 +1146,7 @@ async function mostra() {
   if (p === 'classifiche') return vistaClassifiche();
   if (p === 'squadre') return vistaSquadre(new URLSearchParams(location.hash.split('?')[1] ?? '').get('q') ?? '');
   if (p === 'limiti') return vistaLimiti();
+  if (p === 'record') return vistaRecord();
   if ((m = p.match(/^limiti\/(.+)$/))) return vistaLimite(decodeURIComponent(m[1]));
   if (p === 'quanto-vale') return vistaQuantoVale();
   if ((m = p.match(/^squadra\/(.+)$/))) return vistaSquadra(decodeURIComponent(m[1]));

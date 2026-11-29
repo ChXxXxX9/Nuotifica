@@ -418,7 +418,7 @@ export async function vistaAtleta(k) {
   if (!qui()) return;
   // Etichette dei tempi limite di un tempo dell'atleta (es. "Italiani").
   const limitiDi = (x) => etichetteLimiti({
-    t: x.t, c: x.c, v: x.v, sx: a.sx, y: a.y, d: x.d, tp: x.tp,
+    t: x.t, c: x.c, v: x.v, sx: a.sx, y: a.y, d: x.d, tp: x.tp, k,
   });
   const esordiente = indice && esordienteIndice(a, indice.st);
 

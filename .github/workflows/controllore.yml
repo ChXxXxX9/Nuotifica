@@ -63,6 +63,7 @@ jobs:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           RTDB_URL: https://nuotifica-default-rtdb.europe-west1.firebasedatabase.app
           FONTI: ${{ secrets.FONTI }}
+          FONTI_RECORD: ${{ secrets.FONTI_RECORD }}
           ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
           SITO_URL: https://cloro.web.app
           GH_TOKEN: ${{ github.token }}
