@@ -127,6 +127,18 @@ test('riferimenti dell\'Indice Cloro nel Realtime Database: li legge solo chi ha
 });
 
 // Come fa l'app: richiesta e foto insieme con il commit REST (ora del server, documento nuovo).
+test('record: li legge solo chi ha fatto l\'accesso, nessuno li scrive dall\'app', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'record/attuali'), { r: [], attesa: [] });
+  });
+  const anna = env.authenticatedContext('anna').firestore();
+  await assertSucceeds(getDoc(doc(anna, 'record/attuali')));
+  await assertFails(setDoc(doc(anna, 'record/attuali'), { r: [] }));
+  await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'record/attuali')));
+  const capo = env.authenticatedContext('capo').firestore();
+  await assertFails(setDoc(doc(capo, 'record/attuali'), { r: [] }));
+});
+
 test('richiesta privacy via REST (come l\'app)', async () => {
   const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
   const ora = Math.floor(Date.now() / 1000);
