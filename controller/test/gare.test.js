@@ -321,3 +321,11 @@ test('gare di tutta Italia: un giro salva la gara e le schede (gara del Lazio)',
   assert.ok(due.lette <= 1);
   assert.ok(chiamate.length - prima < 40);
 });
+
+test('concentramenti: nell\'elenco una voce per sede (nome della piscina) solo se sono più di una', async () => {
+  const { concentramenti } = await import('../src/gare.js');
+  const sedi = { a: { piscina: 'Pietralata Conc.E', conta: 10 }, b: { piscina: 'Valco San Paolo Conc.F', conta: 7 }, c: { piscina: 'Pietralata Conc.E', conta: 3 } };
+  assert.deepEqual(concentramenti(['a', 'b', 'c'], sedi), { sedi: [{ n: 'Pietralata Conc.E', conta: 13 }, { n: 'Valco San Paolo Conc.F', conta: 7 }] });
+  assert.deepEqual(concentramenti(['a', 'c'], sedi), {});
+  assert.deepEqual(concentramenti([], sedi), {});
+});

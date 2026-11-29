@@ -423,7 +423,7 @@ export async function vistaAtleta(k) {
     rif: [`atleta ${k}`, nomeGara(x.c, { breve: true }), `vasca ${x.v}`, x.d, x.t ? tempo(x.t) : x.x, x.g ? `gara ${x.g}` : x.gn].filter(Boolean).join(' · '),
     nota: x.tp ? `<p class="nota-tipo">${esc(fraseTipo(x.tp, x.og))}</p>` : '',
     extra: `<p class="nota" style="margin:8px 0 0">${esc([giorno(x.d), x.gn, x.f === 1 ? 'migliore della stagione dalle graduatorie' : ''].filter(Boolean).join(' · '))}</p>
-      ${x.ci ? `<a class="bottone bottone-secondario bottone-piccolo" style="margin-top:10px" href="#/gara/${encodeURIComponent(x.g)}?c=${encodeURIComponent(x.ci)}&e=${encodeURIComponent(x.c)}">Apri la gara</a>`
+      ${x.ci ? `<a class="bottone bottone-secondario bottone-piccolo" style="margin-top:10px" href="#/gara/${encodeURIComponent(x.g)}?c=${encodeURIComponent(x.ci)}&e=${encodeURIComponent(x.c)}&a=${encodeURIComponent(k)}">Apri la gara</a>`
     : /^n\d+$/.test(x.g ?? '') ? '<span data-apri-gara></span>' : ''}`,
   });
   const riempiDettaglio = (box, x) => {
@@ -438,7 +438,7 @@ export async function vistaAtleta(k) {
     conCache(`gara:${x.g}`, (fresco) => api.leggiGara(x.g, fresco), { durata: 600_000 }).then((g) => {
       if (!g || !posto.isConnected) return;
       const e = x.tp && x.og ? x.og : x.c;
-      posto.outerHTML = `<a class="bottone bottone-secondario bottone-piccolo" style="margin-top:10px" href="#/gara/${encodeURIComponent(x.g)}?e=${encodeURIComponent(e)}">${x.tp === 'f' ? 'Apri la staffetta' : x.tp === 'p' ? 'Apri la gara intera' : 'Apri la gara'}</a>`;
+      posto.outerHTML = `<a class="bottone bottone-secondario bottone-piccolo" style="margin-top:10px" href="#/gara/${encodeURIComponent(x.g)}?e=${encodeURIComponent(e)}&a=${encodeURIComponent(k)}">${x.tp === 'f' ? 'Apri la staffetta' : x.tp === 'p' ? 'Apri la gara intera' : 'Apri la gara'}</a>`;
     }).catch(() => {});
   };
 

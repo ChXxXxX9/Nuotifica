@@ -10,7 +10,9 @@ import {
 import {
   tempo, nomeGara, periodo, quando, inCorso, iniziali, giorno, oggi, stagioneCorrente,
 } from './formato.js';
-import { vistaGare, vistaGara, delLazio, cartaGara, statoGara } from './viste-gare.js';
+import {
+  vistaGare, vistaGara, delLazio, cartaGara, statoGara, perConcentramento,
+} from './viste-gare.js';
 import { vistaConsigli, vistaAdmin, eAdmin } from './viste-consigli.js';
 import { applicaTema, temaScelto } from './tema.js';
 import {
@@ -755,8 +757,9 @@ async function vistaPerTe() {
 
   const sezioneGare = () => {
     if (!stato.gare?.length) return '';
-    const lazio = stato.gare.filter((g) => delLazio(g) && g.dal <= oggi());
-    const inGara = stato.gare.filter((g) => statoGara(g) === 'live');
+    const gare = perConcentramento(stato.gare);
+    const lazio = gare.filter((g) => delLazio(g) && g.dal <= oggi());
+    const inGara = gare.filter((g) => statoGara(g) === 'live');
     const elenco = inGara.length ? inGara : lazio.slice(0, 4);
     if (!elenco.length) return '';
     return `

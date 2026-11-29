@@ -219,6 +219,20 @@ function riassuntoCategoria(doc) {
   };
 }
 
+/**
+ * Concentramenti di una gara (sedi con nome diverso), per l'elenco dell'app: ognuno è una gara a sé, con le sue
+ * batterie. { sedi: [{ n, conta }] } solo se sono più di uno (il nome è quello della piscina, come nelle categorie).
+ */
+export function concentramenti(sedi = [], statoSedi = {}) {
+  const perNome = new Map();
+  for (const sd of sedi) {
+    const n = statoSedi[sd]?.piscina;
+    if (!n) continue;
+    perNome.set(n, (perNome.get(n) ?? 0) + (statoSedi[sd]?.conta ?? 0));
+  }
+  return perNome.size > 1 ? { sedi: [...perNome].map(([n, conta]) => ({ n, conta })) } : {};
+}
+
 /** Documento della gara a partire dallo stato di tutte le sue sedi. */
 export function documentoGara(info, sediStato, adesso) {
   const categorie = new Map();
@@ -535,6 +549,7 @@ export async function aggiornaGare({
         fonte: 'diretta',
         regione: info.regione ?? 'Lazio',
         conta: (info.sedi ?? []).reduce((t, sd) => t + (stato.sedi[sd]?.conta ?? 0), 0),
+        ...concentramenti(info.sedi, stato.sedi),
       }))
       .filter((x) => x.conta > 0)
       .sort((a, b) => b.dal.localeCompare(a.dal) || a.nome.localeCompare(b.nome));
