@@ -25,7 +25,9 @@ const fmtData = new Intl.DateTimeFormat('it-IT', {
 const giorno = (iso) => (iso ? fmtData.format(new Date(`${iso}T12:00:00Z`)).replace(/\./g, '') : '');
 
 /** Un record è "NUOVO" per 5 giorni da quando è comparso nella lista. */
-export const eNuovo = (r, oggiIso = oggi()) => Boolean(r?.visto) && r.visto >= piuGiorni(oggiIso, -GIORNI_NUOVO);
+export const eNuovo = (r, oggiIso = oggi()) => Boolean(r?.visto) && r.visto >= piuGiorni(oggiIso, -GIORNI_NUOVO)
+  // (e solo se il record è di poco prima: una lista vecchia letta per la prima volta non ha record "nuovi")
+  && r.d >= piuGiorni(r.visto, -60);
 /** Ci sono record nuovi (per il riquadro della Home)? */
 export const recordNuovi = (doc) => (doc?.r ?? []).filter((r) => eNuovo(r)).length;
 

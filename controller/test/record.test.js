@@ -238,3 +238,12 @@ test('record: liste in JSON (solo ratificati, staffette, ex aequo)', async () =>
   assert.equal(righe[0].yearOfBirth, undefined);
   assert.equal(righe[0].personId, undefined);
 });
+
+test('record: una lista letta per la prima volta non ha record nuovi', () => {
+  const prima = aggiornaElenco({ prima: null, letti: [letto()], oggi: '2026-11-20' });
+  const dopo = aggiornaElenco({
+    prima, letti: [letto(), letto({ tipo: 'mondiale', v: 25, t: 48000, d: '2024-12-14' })], oggi: '2026-11-29',
+  });
+  assert.equal(dopo.nuovi.length, 0);
+  assert.equal(dopo.r[1].visto, '2024-12-14');
+});
