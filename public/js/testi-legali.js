@@ -1,5 +1,5 @@
 // Privacy, Termini d'uso, Sicurezza e minori, Domande frequenti (testi versione 2026-11-18, aggiornati il 22/11/2026
-// e, con la Parte D del nuovo Indice Cloro, il giorno in cui è andata online: DATA_PARTE_D).
+// e, con la Parte D del nuovo Indice Cloro, il giorno in cui è andata online: DATA_PRIVACY e DATA_TERMINI).
 // Si aprono anche senza accesso e dal browser. I testi sono scritti per rispettare GDPR e Codice privacy:
 // non cambiarne il senso senza chiedere a chi gestisce Cloro.
 import { CONFIG } from './config.js';
@@ -8,15 +8,17 @@ import { esc, barraTop, disegna } from './nucleo.js';
 const t = esc(CONFIG.titolare);
 const mail = `<a href="mailto:${esc(CONFIG.contatto)}">${esc(CONFIG.contatto)}</a>`;
 const link = (pagina, testo) => `<a href="#/${pagina}">${testo}</a>`;
-// "Ultimo aggiornamento" di Privacy e Termini: il giorno in cui la Parte D (nuovo Indice Cloro) è andata online.
-const DATA_PARTE_D = '29 novembre 2026';
+// "Ultimo aggiornamento": Privacy = giorno dell'ultimo cambio pubblicato (Parte D e Parte E1, 29/11; con la
+// sezione Record, Parte E3, diventa il giorno in cui esce); Termini = giorno della Parte D.
+const DATA_PRIVACY = '29 novembre 2026';
+const DATA_TERMINI = '29 novembre 2026';
 
 // Appendice 1: la tabella diventa un elenco di schede (stesse informazioni).
 const DATI_UTENTI = [
   ['Email e codice dell\'account. Se entri con Google, Google ci passa anche nome e immagine del profilo: il nome lo vedi solo tu',
     'Farti entrare e riconoscerti', 'Servizio che chiedi (contratto, art. 6.1.b GDPR)', 'Finché tieni l\'account; cancellato dopo 36 mesi senza usarlo'],
   ['Le tue scelte: avvisi, atleti e squadre seguiti, obiettivi, tempi limite',
-    'Mostrarti "Per te" e mandarti le notifiche che chiedi', 'Contratto', 'Come sopra'],
+    'Mostrarti la Home e mandarti le notifiche che chiedi', 'Contratto', 'Come sopra'],
   ['Codici dei dispositivi per le notifiche', 'Mandare le notifiche al tuo telefono o computer',
     'Contratto; le notifiche le attivi tu dal dispositivo e puoi toglierle quando vuoi', 'Finché le notifiche sono attive o tieni l\'account'],
   ['Conferma dell\'età e accettazione di Termini e Privacy (data e versione)', 'Dimostrare che li hai accettati',
@@ -34,7 +36,7 @@ const DATI_UTENTI = [
 
 const privacy = () => `
   <h1 class="titolo-pagina">Informativa privacy</h1>
-  <p class="nota">Ultimo aggiornamento: ${DATA_PARTE_D}</p>
+  <p class="nota">Ultimo aggiornamento: ${DATA_PRIVACY}</p>
   <p>Cloro è un servizio gratuito e non ufficiale: raccoglie risultati, tempi ed elenchi già pubblicati online da federazioni, comitati e organizzatori delle gare, e li mostra in un unico posto, con notifiche. Qui spieghiamo quali dati trattiamo, perché e quali sono i tuoi diritti.</p>
 
   <h2>1. Chi siamo</h2>
@@ -104,7 +106,7 @@ const privacy = () => `
 
 const termini = () => `
   <h1 class="titolo-pagina">Termini d'uso</h1>
-  <p class="nota">Ultimo aggiornamento: ${DATA_PARTE_D}</p>
+  <p class="nota">Ultimo aggiornamento: ${DATA_TERMINI}</p>
   <p>Questi termini sono le regole per usare Cloro. Iscrivendoti dichiari di averli letti e di accettarli, insieme all'${link('privacy', 'informativa privacy')}.</p>
 
   <h2>1. Cos'è Cloro</h2>
