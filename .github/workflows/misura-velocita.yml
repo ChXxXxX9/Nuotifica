@@ -26,12 +26,12 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-      - name: PB nelle gare
+      - name: Liste dei record
         env:
-          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          FONTI_RECORD: ${{ secrets.FONTI_RECORD }}
         run: |
           mkdir -p "$RUNNER_TEMP/esiti"
-          node misura/pb.mjs "$RUNNER_TEMP/esiti"
+          node misura/sonda-record.mjs "$RUNNER_TEMP/esiti"
       - name: Playwright
         if: false
         working-directory: misura
