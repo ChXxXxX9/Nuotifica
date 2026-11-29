@@ -26,13 +26,21 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+      - name: Gare con più sedi
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/esiti"
+          node misura/sedi.mjs "$RUNNER_TEMP/esiti"
       - name: Playwright
+        if: false
         working-directory: misura
         run: |
           npm init -y >/dev/null
           npm i --no-audit --no-fund playwright@1.49.1 >/dev/null
           npx playwright install --with-deps chromium webkit >/dev/null
       - name: Due versioni da confrontare (pubblicata e nuova)
+        if: false
         run: |
           for v in main veloce; do
             git worktree add -q "$RUNNER_TEMP/$v" "origin/$v"
@@ -53,6 +61,7 @@ jobs:
             (cd "$RUNNER_TEMP/$v" && node strumenti/impacchetta.mjs "$RUNNER_TEMP/sito-$v" "misura-$v")
           done
       - name: Confronto
+        if: false
         working-directory: misura
         run: |
           mkdir -p "$RUNNER_TEMP/esiti"
