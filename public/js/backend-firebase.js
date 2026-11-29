@@ -450,8 +450,8 @@ export async function creaBackendFirebase(config, { conAccesso = false } = {}) {
     /** Riassunto di una squadra (leggero): componenti, migliori di sempre, punti di sempre. */
     leggiRiassuntoSquadra: (id) => avvolgi(async () => {
       const x = await leggiRtdb(`sqx/${id}`, {}, { veloce: true });
-      // Copia sul telefono di prima del nuovo Indice Cloro (senza ic3): si prende subito quella della rete.
-      return x && x.ic3 === undefined ? (await leggiRtdb(`sqx/${id}`).catch(() => null)) ?? x : x;
+      // Copia sul telefono di prima dell'Indice Cloro di sempre nuovo (senza isq): si prende subito quella della rete.
+      return x && x.isq === undefined ? (await leggiRtdb(`sqx/${id}`).catch(() => null)) ?? x : x;
     }),
 
     /** Una sola stagione di una squadra. */

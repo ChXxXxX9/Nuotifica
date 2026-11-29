@@ -360,7 +360,7 @@ export async function scriviStagione({
 export async function aggiornaRiassunti({ rtdb, ids, log = console.log }) {
   const coda = [...ids];
   let voci = {};
-  // Nuovo Indice Cloro di sempre (ic3): con i riferimenti del Realtime Database, se ci sono.
+  // Indice Cloro di sempre con la squadra (isq): con i riferimenti del Realtime Database, se ci sono.
   const ind = await indiceUnaVolta(rtdb);
   const indice = ind ? { ...ind, conclusa: Number(stagione(oggiRoma(new Date()))) - 1 } : null;
   let fatti = 0;

@@ -140,7 +140,7 @@ async function principale() {
       squadra: id,
       v: sq?.v ?? null,
       sempre: Object.fromEntries(Object.entries(sq?.t ?? {}).map(([kt, righe]) => [kt, String(righe).split('~').filter((r) => r.startsWith(`${k}|`))]).filter(([, r]) => r.length)),
-      ic3: String(sq?.ic3 ?? '').split('~').filter((r) => r.startsWith(`${k}|`)),
+      isq: String(sq?.isq ?? '').split('~').filter((r) => r.startsWith(`${k}|`)),
     };
   }
   const pct = (o) => `${o.ok ?? 0}/${Object.values(o).reduce((a, b) => a + b, 0)} giusti${Object.entries(o).filter(([x]) => x !== 'ok').map(([x, n]) => `, ${n} ${x}`).join('')}`;

@@ -180,7 +180,7 @@ export async function vistaSquadra(id) {
   });
 
   // Classifica atleti per Indice Cloro, solo atleti di Categoria e solo tempi nuotati per la squadra: della stagione
-  // (calcolata qui dalle tabelle della stagione) o di sempre (ic3 nel riassunto: media delle stagioni piene).
+  // (calcolata qui dalle tabelle della stagione) o di sempre (isq nel riassunto: migliori prestazioni di sempre con la squadra).
   // In fondo, senza posizione, chi non ha le gare minime.
   const info = new Map(membri.map((x) => [x.k, { y: Number(x.y) || null, sx: x.sx }]));
   const rif = await rifIndice;
@@ -191,7 +191,7 @@ export async function vistaSquadra(id) {
     const chiave = `${scelta.st}|${scelta.rsx}`;
     if (cacheRoster.has(chiave)) return cacheRoster.get(chiave);
     let elenco = null;
-    if (scelta.st === 'sempre') elenco = sq.ic3 ?? null;
+    if (scelta.st === 'sempre') elenco = sq.isq ?? null;
     else if (tabelleStagione && rif) elenco = bonusScelta ? indiciSquadraStagione(tabelleStagione, info, scelta.st, rif, bonusScelta) : [];
     if (!elenco) return null;
     elenco = elenco.filter((x) => !nascosto(x.k) && (scelta.rsx === 'tutti' || x.sx === scelta.rsx));
@@ -308,12 +308,12 @@ export async function vistaSquadra(id) {
         <section class="sezione">
           <div class="sezione-testa"><h2 class="sezione-titolo titolo-con-info">Classifica atleti ${tastoInfo('indice-squadra', 'Come funziona l\'indice nella squadra')}</h2><span class="nota">${scelta.st === 'sempre' ? 'di sempre' : esc(nomeStagione(scelta.st))}</span></div>
           <p class="nota" style="margin:-4px 0 10px">${scelta.st === 'sempre'
-    ? 'Indice di sempre: la media delle stagioni da Categoria con almeno 3 gare diverse per questa squadra. La stagione in corso entra appena alza la media.'
+    ? 'Indice di sempre: per ogni gara il miglior punteggio di tutti gli anni da Categoria con questa squadra, poi la media 50/30/20 delle 3 gare diverse migliori. Può solo salire.'
     : 'Indice Cloro della stagione, con i soli tempi nuotati per questa squadra. Entrano gli atleti di Categoria (dai Ragazzi in su).'}</p>
           <div class="segmenti" role="tablist" aria-label="Chi">
             ${[['tutti', 'Tutti'], ['M', 'Maschi'], ['F', 'Femmine']].map(([v, nome]) => `<button class="segmento" role="tab" data-rsx="${v}" aria-selected="${scelta.rsx === v}">${nome}</button>`).join('')}
           </div>
-          ${!sq.italia || (scelta.st === 'sempre' && !sq.ic3) || !rif ? '<p class="nota">La classifica arriva appena la squadra è caricata con tutte le sue stagioni.</p>' : (() => {
+          ${!sq.italia || (scelta.st === 'sempre' && !sq.isq) || !rif ? '<p class="nota">La classifica arriva appena la squadra è caricata con tutte le sue stagioni.</p>' : (() => {
     const elenco = classificaAtleti();
     if (!elenco) return '<p class="caricamento">Carico la stagione…</p>';
     if (!elenco.length) return '<p class="nota">Nessun atleta qui.</p>';
@@ -324,7 +324,7 @@ export async function vistaSquadra(id) {
               <li><a href="#/atleta/${encodeURIComponent(x.k)}">
                 ${x.completo ? `<span class="pos"><b>${pos}</b></span>` : '<span class="pos pos-senza" aria-hidden="true"></span>'}
                 <span class="chi"><b>${esc(nomeAtleta(x.k))}</b><small>${esc([perChiave.get(x.k)?.y, scelta.rsx === 'tutti' ? x.sx : '', (x.gare ?? []).map((c) => nomeGara(c, { breve: true })).join(', '), scelta.st === 'sempre' ? periodoInSquadra(perChiave.get(x.k)) : ''].filter(Boolean).join(' · '))}</small>${x.completo ? '' : `<small class="senza-minimo">${esc(SENZA_MINIMO)}</small>`}</span>
-                <span class="quanto"><b>${x.valore}</b><small>${x.inCorso ? 'stagione in corso' : 'indice'}</small></span>
+                <span class="quanto"><b>${x.valore}</b><small>indice</small></span>
               </a></li>`;
     }).join('')}</ol>
             ${!scelta.rTutti && elenco.length > 30 ? `<button class="bottone bottone-secondario" data-roster-tutti style="margin-top:10px">Mostra tutti (${elenco.length})</button>` : ''}`;
