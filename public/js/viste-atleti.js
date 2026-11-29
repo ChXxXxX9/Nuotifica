@@ -361,6 +361,8 @@ function grafico(punti) {
 export async function vistaAtleta(k) {
   const qui = () => percorso() === `atleta/${encodeURIComponent(k)}` || percorso() === `atleta/${k}`;
   if (!giaInCache(`atleta:${k}`)) caricamento('Apro la scheda…');
+  // I riferimenti dell'Indice Cloro arrivano insieme alla scheda, non dopo.
+  const rifIndice = riferimentiIndice().catch(() => null);
   let a;
   try {
     a = await leggiAtleta(k);
@@ -407,7 +409,7 @@ export async function vistaAtleta(k) {
   const aperti = new Set();
   const st = stagioneCorrente();
   // Indice Cloro della stagione in corso (se non ha ancora tempi, quello della scorsa), per tutti, Esordienti compresi.
-  const indice = indiceAtleta(risultati, a, await riferimentiIndice().catch(() => null));
+  const indice = indiceAtleta(risultati, a, await rifIndice);
   if (!qui()) return;
   const esordiente = indice && esordienteIndice(a, indice.st);
 

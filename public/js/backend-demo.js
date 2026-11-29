@@ -468,6 +468,7 @@ export function creaBackendDemo() {
     async eliminaLimite(id) { await pausa(); limiti.splice(limiti.findIndex((l) => l.id === id), 1); },
     async leggiClassifica(id) { await pausa(90); return classificaDemo(id); },
     async leggiClassificaRete(id) { await pausa(90); return classificaDemo(id); },
+    async leggiAggClassifica() { return undefined; },
     async chiediClassifica() { await pausa(60); },
     async salvaObiettivi(uid, obiettivi) { await pausa(); profilo.obiettivi = obiettivi; },
     async salvaLimitiSeguiti(uid, l) { await pausa(); profilo.limiti = l; },

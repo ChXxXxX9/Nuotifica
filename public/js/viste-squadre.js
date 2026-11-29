@@ -131,6 +131,8 @@ export async function vistaSquadre(q = '') {
 export async function vistaSquadra(id) {
   const qui = () => percorso() === `squadra/${id}` || percorso() === `squadra/${encodeURIComponent(id)}`;
   if (!giaInCache(`squadra:${id}`)) caricamento('Apro la squadra…', { tab: 'classifiche' });
+  // I riferimenti dell'Indice Cloro arrivano insieme alla squadra, non dopo.
+  const rifIndice = riferimentiIndice().catch(() => null);
   let sq;
   try {
     sq = await leggiSquadra(id);
@@ -181,7 +183,7 @@ export async function vistaSquadra(id) {
   // (calcolata qui dalle tabelle della stagione) o di sempre (ic3 nel riassunto: media delle stagioni piene).
   // In fondo, senza posizione, chi non ha le gare minime.
   const info = new Map(membri.map((x) => [x.k, { y: Number(x.y) || null, sx: x.sx }]));
-  const rif = await riferimentiIndice().catch(() => null);
+  const rif = await rifIndice;
   if (!qui()) return;
   let bonusScelta = null;
   const cacheRoster = new Map();

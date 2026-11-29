@@ -51,6 +51,18 @@ export function leggiClassifica(id) {
 }
 
 /**
+ * Mentre si aspetta una classifica chiesta al controllore: si guarda solo la sua data (pochi byte) e la si
+ * scarica intera (fino a 600 KB) solo quando è più nuova di `primaDel`. Se la data non si può leggere,
+ * si legge tutta come prima.
+ */
+async function nuovaSePronta(id, primaDel) {
+  const agg = await api.leggiAggClassifica(id).catch(() => undefined);
+  if (agg === null) return null;
+  if (agg !== undefined && !((new Date(agg).getTime() || 0) > primaDel)) return null;
+  return api.leggiClassificaRete(id);
+}
+
+/**
  * Righe di una classifica: { k, n, y, s, valore, d, tp } (tp f = prima frazione di staffetta).
  * I passaggi (tp p, nelle classifiche preparate prima) non valgono da regolamento: si tolgono.
  * Nella classifica dell'Indice "i" = meno di 3 gare diverse (incompleto): in fondo, senza posizione.
@@ -342,7 +354,8 @@ export async function vistaClassifiche() {
     attesa = setTimeout(async () => {
       if (!qui() || id !== idDoc()) return;
       try {
-        const nuovo = await api.leggiClassificaRete(id);
+        // Prima solo la data (pochi byte): la classifica intera si scarica quando è pronta quella nuova.
+        const nuovo = await nuovaSePronta(id, primaDel);
         if (nuovo && (dataDi(nuovo)?.getTime() ?? 0) > primaDel) {
           doc = nuovo;
           inPreparazione = false;
@@ -530,7 +543,7 @@ export async function vistaLimite(id) {
       const inizio = Date.now();
       const controlla = async () => {
         if (!qui() || idDoc !== idClassifica()) return;
-        const nuovo = await api.leggiClassificaRete(idDoc).catch(() => null);
+        const nuovo = await nuovaSePronta(idDoc, data?.getTime() ?? 0).catch(() => null);
         const quando = nuovo?.agg?.toDate ? nuovo.agg.toDate() : nuovo?.agg ? new Date(nuovo.agg) : null;
         if (nuovo && !nuovo.errore && (quando?.getTime() ?? 0) > (data?.getTime() ?? 0)) {
           stato.cache.set(`classifica:${idDoc}`, { valore: nuovo, quando: Date.now() });

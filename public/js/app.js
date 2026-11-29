@@ -1146,7 +1146,7 @@ async function avvia() {
       backend = creaBackendDemo();
     } else {
       const { creaBackendFirebase } = await import('./backend-firebase.js');
-      backend = await creaBackendFirebase(CONFIG);
+      backend = await creaBackendFirebase(CONFIG, { conAccesso: Boolean(copia) });
     }
   } catch {
     if (!copia) {

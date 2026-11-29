@@ -35,7 +35,11 @@ function messaggioErrore(e) {
 // Copie sul telefono delle letture dal Realtime Database (il service worker non le cancella).
 const COPIE_RTDB = 'cloro-rtdb';
 
-export async function creaBackendFirebase(config) {
+/**
+ * `conAccesso`: sul telefono c'è la copia di chi ha già fatto l'accesso (vedi app.js). Serve solo a
+ * decidere se preparare subito la finestra nascosta di Google per l'accesso (vedi sotto).
+ */
+export async function creaBackendFirebase(config, { conAccesso = false } = {}) {
   // App Check (reCAPTCHA): solo se c'è la chiave e non in prova sul computer.
   const chiaveAppCheck = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? '' : (config.appCheck?.chiave ?? '');
   const [{ initializeApp }, A, F, AC] = await Promise.all([
@@ -72,8 +76,41 @@ export async function creaBackendFirebase(config) {
       return {};
     }
   };
-  const auth = A.getAuth(app);
+  // Accesso. Su telefoni e Safari Firebase carica a ogni apertura, e prima di dire chi è entrato, la
+  // finestra nascosta che serve solo per entrare con Google: l'accesso (e quindi ogni lettura) aspettava
+  // circa un secondo e mezzo in più. Chi ha già fatto l'accesso non la usa: per lui si carica solo se
+  // serve. Per chi deve entrare si prepara come prima (il tasto Google deve aprire la finestra subito).
+  // Tutto il resto è uguale a getAuth(): stesse memorie e stesso modo di entrare con Google.
+  let risolutoreGoogle = null;
+  class GoogleQuandoServe extends A.browserPopupRedirectResolver {
+    constructor() {
+      super();
+      risolutoreGoogle = this;
+    }
+
+    // eslint-disable-next-line class-methods-use-this
+    get _shouldInitProactively() {
+      return !conAccesso && super._shouldInitProactively;
+    }
+  }
+  let auth;
+  try {
+    auth = A.initializeAuth(app, {
+      persistence: [A.indexedDBLocalPersistence, A.browserLocalPersistence, A.browserSessionPersistence],
+      popupRedirectResolver: GoogleQuandoServe,
+    });
+  } catch {
+    auth = A.getAuth(app);
+  }
   auth.languageCode = 'it';
+  /** Prepara la finestra di Google (per chi deve entrare, se all'apertura non era stata preparata). */
+  const preparaGoogle = () => {
+    try {
+      risolutoreGoogle?._initialize?.(auth)?.catch?.(() => {});
+    } catch { /* si prepara quando si tocca il tasto */ }
+  };
+  /** Le letture con il token di chi è entrato aspettano che Firebase sappia chi è (all'apertura). */
+  const accessoPronto = () => (auth.authStateReady ? auth.authStateReady().catch(() => {}) : Promise.resolve());
   // Copia dei dati sul telefono (IndexedDB): le pagine già viste si riaprono subito, anche offline.
   let db;
   try {
@@ -143,11 +180,16 @@ export async function creaBackendFirebase(config) {
   const suRichiesta = (id) => String(id).split('-').length === 6;
   const comeClassifica = (x) => (x ? { ...x, righe: x.righe ? String(x.righe).split('~') : [] } : null);
 
-  async function leggiRtdb(percorso, parametri = {}, { veloce = false, fresco } = {}) {
+  /**
+   * `ancoraBuona(copia)`: se c'è e risponde sì (per esempio perché la data della classifica è la stessa),
+   * la copia sul telefono è ancora quella giusta e il dato intero non si riscarica.
+   */
+  async function leggiRtdb(percorso, parametri = {}, { veloce = false, fresco, ancoraBuona } = {}) {
     if (!config.rtdb) return null;
     const indirizzo = `${config.rtdb}/${percorso.split('/').map(encodeURIComponent).join('/')}.json`;
     const chiaveCopia = `${indirizzo}?${new URLSearchParams(parametri)}`;
     const dallaRete = async () => {
+      await accessoPronto();
       const utente = auth.currentUser;
       if (!utente) throw Object.assign(new Error('Accedi per vedere i dati.'), { code: 'permission-denied' });
       const [token, intestazioni] = await Promise.all([utente.getIdToken(), intestazioniAppCheck()]);
@@ -173,9 +215,11 @@ export async function creaBackendFirebase(config) {
       try {
         const copia = await (await (await caches.open(COPIE_RTDB)).match(chiaveCopia))?.json();
         if (copia !== undefined) {
-          dallaRete().then((nuovo) => {
+          (async () => {
+            if (ancoraBuona && await ancoraBuona(copia).catch(() => false)) return;
+            const nuovo = await dallaRete();
             if (fresco && JSON.stringify(nuovo) !== JSON.stringify(copia)) fresco(nuovo);
-          }).catch(() => {});
+          })().catch(() => {});
           return copia;
         }
       } catch { /* niente copia */ }
@@ -189,6 +233,7 @@ export async function creaBackendFirebase(config) {
    */
   const RADICE = `projects/${config.firebase.projectId}/databases/(default)/documents`;
   async function firestoreRest(metodo, percorso, corpo) {
+    await accessoPronto();
     const utente = auth.currentUser;
     if (!utente) throw Object.assign(new Error('permission-denied'), { code: 'permission-denied' });
     const [token, intestazioni] = await Promise.all([utente.getIdToken(), intestazioniAppCheck()]);
@@ -225,13 +270,19 @@ export async function creaBackendFirebase(config) {
     demo: false,
 
     seguiAccesso(callback) {
-      return A.onAuthStateChanged(auth, (u) => callback(u ? {
-        uid: u.uid,
-        email: u.email,
-        nome: u.displayName,
-        verificata: u.emailVerified,
-        conGoogle: u.providerData.some((p) => p.providerId === 'google.com'),
-      } : null));
+      return A.onAuthStateChanged(auth, (u) => {
+        if (!u) preparaGoogle();
+        try {
+          if (!performance.getEntriesByName('cloro:accesso').length) performance.mark('cloro:accesso');
+        } catch { /* misura facoltativa */ }
+        callback(u ? {
+          uid: u.uid,
+          email: u.email,
+          nome: u.displayName,
+          verificata: u.emailVerified,
+          conGoogle: u.providerData.some((p) => p.providerId === 'google.com'),
+        } : null);
+      });
     },
 
     async prendiErroreAccesso() {
@@ -735,8 +786,19 @@ export async function creaBackendFirebase(config) {
      */
     leggiClassifica: (id, fresco) => avvolgi(async () => {
       if (!suRichiesta(id)) return leggiVeloce(F.doc(db, 'classifiche', id), (s) => s.data(), fresco);
-      return comeClassifica(await leggiRtdb(`cl/${id}`, {}, { veloce: true, fresco: fresco && ((nuovo) => fresco(comeClassifica(nuovo))) }));
+      // Una classifica pesa fino a 600 KB: la copia sul telefono si riscarica solo se la sua data è cambiata.
+      return comeClassifica(await leggiRtdb(`cl/${id}`, {}, {
+        veloce: true,
+        fresco: fresco && ((nuovo) => fresco(comeClassifica(nuovo))),
+        ancoraBuona: async (copia) => Boolean(copia?.agg) && (await leggiRtdb(`cl/${id}/agg`)) === copia.agg,
+      }));
     }),
+
+    /**
+     * Solo la data di una classifica su richiesta (pochi byte), per vedere se è pronta o cambiata senza
+     * scaricarla tutta: null se non c'è ancora, undefined se non si sa (classifiche della notte).
+     */
+    leggiAggClassifica: (id) => avvolgi(async () => (suRichiesta(id) ? (await leggiRtdb(`cl/${id}/agg`)) ?? null : undefined)),
 
     /** Lettura senza copia locale (per vedere se una classifica chiesta è pronta). */
     leggiClassificaRete: (id) => avvolgi(async () => {
