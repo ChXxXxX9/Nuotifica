@@ -215,12 +215,15 @@ export function aggiornaElenco({ prima, letti, oggi, nascosti = new Set() }) {
   const chiave = (x) => `${idRecord(x)}|${x.t}|${x.d}`;
   const vecchi = new Map((prima?.r ?? []).map((r) => [chiave(r), r]));
   const primaLettura = !prima?.r?.length;
+  // Una lista letta per la prima volta (per esempio una lista nuova) non ha record "nuovi".
+  const lista = (x) => `${x.tipo}-${x.cat}-${x.sx}-${x.v}`;
+  const listeNote = new Set((prima?.r ?? []).map(lista));
   const r = [];
   for (const x of letti) {
     const v = vecchi.get(chiave(x));
     // Visto la prima volta: alla prima lettura di tutte le liste vale la data del record, così i record
     // vecchi non sembrano nuovi.
-    const visto = v ? v.visto : primaLettura ? x.d : oggi;
+    const visto = v ? v.visto : primaLettura || !listeNote.has(lista(x)) ? x.d : oggi;
     const nascosto = !x.staffetta && nascosti.has(nomeConfronto(x.n));
     r.push({
       id: idRecord(x),
@@ -243,8 +246,11 @@ export function aggiornaElenco({ prima, letti, oggi, nascosti = new Set() }) {
     });
   }
   const attesa = (prima?.attesa ?? []).filter((a) => !fuoriAttesa(a, r, oggi));
-  return { r, attesa, nuovi: primaLettura ? [] : r.filter((x) => x.visto === oggi && !vecchi.has(chiave(x))) };
+  return { r, attesa, nuovi: primaLettura ? [] : r.filter((x) => x.visto === oggi && !vecchi.has(chiave(x)) && recente(x)) };
 }
+
+/** "NUOVO" (e notifica) solo per un record di poco prima: entrato nella lista entro 60 giorni dalla gara. */
+export const recente = (x) => Boolean(x.visto) && x.d >= piuGiorni(x.visto, -GIORNI_ATTESA);
 
 /** Un tempo in attesa esce quando entra nella lista (o un record uguale o migliore, più recente), o scade. */
 export function fuoriAttesa(a, record, oggi) {
