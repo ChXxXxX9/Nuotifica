@@ -26,12 +26,12 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-      - name: Gare con più sedi
+      - name: Rileggi la gara di oggi
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
           mkdir -p "$RUNNER_TEMP/esiti"
-          node misura/sedi.mjs "$RUNNER_TEMP/esiti"
+          node misura/lavoro.mjs
       - name: Playwright
         if: false
         working-directory: misura
