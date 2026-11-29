@@ -90,7 +90,8 @@ function salvaIstantanea() {
   if (modoDemo || !stato.utente) return;
   clearTimeout(attesaIstantanea);
   attesaIstantanea = setTimeout(() => {
-    if (percorso() !== '') return;
+    // (non se nel frattempo si è usciti: la schermata sarebbe quella dell'accesso)
+    if (percorso() !== '' || !stato.utente) return;
     const html = radice.innerHTML;
     if (html.length < 300_000) memoria('istantanea', { html, quando: Date.now() });
   }, 400);
