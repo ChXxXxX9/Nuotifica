@@ -12,9 +12,7 @@
 //   c/{nome}~{chiave}        "chiave|nome|anno|società|regione"
 //   sqs/{squadra}/s{stagione} { n, reg, m: "chiave|nome|anno|sesso~…", t: { "vasca|gara|sesso": "chiave|tempo|data[|tipo]~…" } }
 // Questo file è usato sia dall'app sia dal controllore: dipende solo da indice-cloro.js (anche lui in tutte e due).
-import {
-  indiciSquadraStagione, indiceSquadraSempre, bonusStagione, ordinaClassifica, indiciSquadraMigliori,
-} from './indice-cloro.js';
+import { bonusStagione, indiciSquadraMigliori } from './indice-cloro.js';
 
 const pulisci = (x) => String(x ?? '').replace(/[|~]/g, ' ').trim();
 const senzaAccenti = (t) => String(t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -186,47 +184,9 @@ export function puntiSquadra(tabelle, punti) {
   return [...totali.values()].sort((a, b) => b.pt - a.pt);
 }
 
-// Versione del riassunto: 2 = indice di sempre con i soli tempi da Categoria; 3 = senza passaggi; con ic3 il nuovo
-// Indice Cloro (dal 29/11/2026 l'indice di prima, ic, non c'è più).
+// Versione del riassunto: 2 = indice di sempre con i soli tempi da Categoria; 3 = senza passaggi; con isq l'Indice
+// Cloro di sempre (dal 29/11/2026: migliori prestazioni di sempre con la squadra; ic e ic3 non ci sono più).
 export const VERSIONE_RIASSUNTO = 3;
-
-/**
- * Nuovo Indice Cloro "di sempre" degli atleti di una squadra: per ogni atleta la media degli indici delle
- * stagioni piene (da Categoria, almeno 3 gare diverse per la squadra), con la regola della stagione in corso.
- * Chi non ha nemmeno una stagione piena va in fondo (completo false) con il suo indice di stagione più alto.
- * `sq`: da squadraDaStagioni; `indice`: { rif, bonus: { stagione: B } }; `conclusa`: ultima stagione conclusa.
- * Torna [{ k, sx, valore, completo, stagioni, inCorso }] in ordine di classifica.
- */
-export function indiciSquadraSempre(sq, indice, conclusa) {
-  const info = new Map(sq.m.map((r) => {
-    const [k, , y, sx] = String(r).split('|');
-    return [k, { y: Number(y) || null, sx }];
-  }));
-  const per = new Map();
-  for (const [st, x] of Object.entries(sq.stagioni ?? {})) {
-    const bonus = bonusStagione(indice.rif, st, indice.bonus);
-    if (!bonus) continue;
-    for (const v of indiciSquadraStagione(x.t, info, st, indice.rif, bonus)) {
-      if (!per.has(v.k)) per.set(v.k, { sx: v.sx, stagioni: [] });
-      per.get(v.k).stagioni.push({
-        st: Number(st), valore: v.valore, completo: v.completo, cat: true,
-      });
-    }
-  }
-  const voci = [];
-  for (const [k, { sx, stagioni }] of per) {
-    const s = indiceSquadraSempre(stagioni, Number(conclusa));
-    voci.push(s ? {
-      k, sx, valore: s.valore, completo: true, stagioni: s.stagioni, inCorso: s.soloInCorso,
-    } : {
-      k, sx, valore: Math.max(...stagioni.map((x) => x.valore)), completo: false, stagioni: 0, inCorso: false,
-    });
-  }
-  return ordinaClassifica(voci);
-}
-
-/** Righe dell'indice di sempre nel riassunto: "chiave|sesso|valore|stagioni piene[|c = solo stagione in corso, i = senza stagioni piene]". */
-const rigaIc3 = (x) => [x.k, x.sx, x.valore, x.stagioni, ...(!x.completo ? ['i'] : x.inCorso ? ['c'] : [])].join('|');
 
 /**
  * Indice Cloro di sempre con la squadra (decisione del 29/11): migliori prestazioni di sempre, gara per gara, solo da
@@ -246,7 +206,7 @@ const rigaIsq = (x) => [x.k, x.sx, x.valore, x.gare.join(','), ...(x.completo ? 
 
 /**
  * Il riassunto di una squadra da tutte le sue stagioni (lo prepara il controllore, l'app legge solo questo).
- * Con `indice` ({ rif, bonus, conclusa }, i riferimenti del nuovo Indice Cloro) c'è ic3, l'Indice Cloro di sempre.
+ * Con `indice` ({ rif, bonus }, i riferimenti dell'Indice Cloro) c'è isq, l'Indice Cloro di sempre con la squadra.
  */
 export function riassuntoSquadra(doc, indice = null) {
   const sq = squadraDaStagioni(doc);
@@ -258,10 +218,7 @@ export function riassuntoSquadra(doc, indice = null) {
     st: sq.st.join(','),
     m: sq.m.join('~'),
     t: Object.fromEntries(Object.entries(sq.t).map(([kt, righe]) => [kt, righe.join('~')])),
-    ...(indice?.rif ? {
-      ic3: indiciSquadraSempre(sq, indice, indice.conclusa).map(rigaIc3).join('~'),
-      isq: indiciSquadraDiSempre(sq, indice).map(rigaIsq).join('~'),
-    } : {}),
+    ...(indice?.rif ? { isq: indiciSquadraDiSempre(sq, indice).map(rigaIsq).join('~') } : {}),
   };
 }
 
@@ -280,12 +237,6 @@ export function leggiRiassuntoSquadra(x) {
       const [k, sx, valore, gare, segno] = riga.split('|');
       return {
         k, sx, valore: Number(valore), gare: String(gare ?? '').split(',').filter(Boolean), completo: segno !== 'i',
-      };
-    }),
-    ic3: x.ic3 === undefined ? null : elenco(x.ic3).map((riga) => {
-      const [k, sx, valore, stagioni, segno] = riga.split('|');
-      return {
-        k, sx, valore: Number(valore), stagioni: Number(stagioni) || 0, completo: segno !== 'i', inCorso: segno === 'c',
       };
     }),
   };

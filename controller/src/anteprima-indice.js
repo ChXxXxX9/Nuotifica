@@ -11,7 +11,7 @@ import { stagione } from './gare.js';
 import { oggiRoma } from './tempi.js';
 import { chiaveSquadra } from './ricerca.js';
 import { caricaPrivato, eNascosto } from './nascosti.js';
-import { squadraDaStagioni, indiciSquadraSempre, indiciSquadraDiSempre } from './dati-italia.js';
+import { squadraDaStagioni, indiciSquadraDiSempre } from './dati-italia.js';
 import { indiciSquadraStagione, bonusStagione } from './indice-cloro.js';
 import { leggiIndice } from './indice-dati.js';
 
@@ -47,20 +47,17 @@ export async function anteprimaSquadre({
     const visibili = (voci) => voci.filter((v) => !eNascosto(v.k));
     const stagioneVoci = visibili(indiciSquadraStagione(tab, membri, st, indice.rif, bonusStagione(indice.rif, st, indice.bonus)));
     const sempreVoci = visibili(indiciSquadraDiSempre(sq, indice));
-    // Accanto, l'indice di sempre di prima del 29/11 (media delle stagioni piene), per confrontare.
-    const media = new Map(indiciSquadraSempre(sq, indice, conclusa).map((v) => [v.k, v.valore]));
-    const riga = (v, confronto) => ({
+    const riga = (v) => ({
       n: membri.get(v.k)?.n ?? v.k,
       y: membri.get(v.k)?.y ?? null,
       sx: v.sx,
       valore: v.valore,
       completo: v.completo,
       gare: (v.gare ?? []).join(' '),
-      ...(confronto ? { vecchio: confronto.get(v.k) ?? null } : {}),
     });
-    const elenco = (voci, confronto) => (intera ? voci.map((v) => riga(v, confronto)) : [
-      ...voci.filter((v) => v.completo).slice(0, RIGHE).map((v) => riga(v, confronto)),
-      ...voci.filter((v) => !v.completo).slice(0, 3).map((v) => riga(v, confronto)),
+    const elenco = (voci) => (intera ? voci.map(riga) : [
+      ...voci.filter((v) => v.completo).slice(0, RIGHE).map(riga),
+      ...voci.filter((v) => !v.completo).slice(0, 3).map(riga),
     ]);
     squadre.push({
       n: sq.n,
@@ -69,12 +66,12 @@ export async function anteprimaSquadre({
         st, atleti: stagioneVoci.length, senzaMinimo: stagioneVoci.filter((v) => !v.completo).length, righe: elenco(stagioneVoci),
       },
       sempre: {
-        atleti: sempreVoci.length, senzaMinimo: sempreVoci.filter((v) => !v.completo).length, righe: elenco(sempreVoci, media),
+        atleti: sempreVoci.length, senzaMinimo: sempreVoci.filter((v) => !v.completo).length, righe: elenco(sempreVoci),
       },
     });
   }
   return {
-    agg: comeData(adesso), stagione: String(conclusa), confronto: 'media delle stagioni', squadre,
+    agg: comeData(adesso), stagione: String(conclusa), squadre,
   };
 }
 

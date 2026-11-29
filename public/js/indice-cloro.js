@@ -175,22 +175,3 @@ export function indiciSquadraMigliori(tabellePerStagione, info, rif, bonusDi) {
   }
   return ordinaClassifica(voci);
 }
-
-/**
- * (Fino al cambio del 29/11, poi da togliere.) Indice di squadra "di sempre" di un atleta: media delle stagioni piene (da Categoria, almeno 3 gare diverse
- * con la squadra). La stagione in corso entra appena alza la media; chi non ha stagioni concluse con la
- * squadra usa quella in corso. `stagioni`: [{ st, valore, completo, cat }].
- */
-export function indiceSquadraSempre(stagioni, conclusa) {
-  const piene = stagioni.filter((x) => x.cat && x.completo);
-  const concl = piene.filter((x) => Number(x.st) <= conclusa);
-  const inCorso = piene.filter((x) => Number(x.st) > conclusa).sort((a, b) => b.st - a.st)[0];
-  if (!concl.length) return inCorso ? { valore: inCorso.valore, stagioni: 1, soloInCorso: true } : null;
-  const m = concl.reduce((s, x) => s + x.valore, 0) / concl.length;
-  const usate = inCorso && inCorso.valore >= m ? [...concl, inCorso] : concl;
-  return {
-    valore: Math.round(usate.reduce((s, x) => s + x.valore, 0) / usate.length),
-    stagioni: usate.length,
-    soloInCorso: false,
-  };
-}
