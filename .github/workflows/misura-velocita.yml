@@ -26,12 +26,12 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-      - name: Prova della squadra (indice di sempre)
+      - name: PB nelle gare
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
           mkdir -p "$RUNNER_TEMP/esiti"
-          node misura/vita.mjs "$RUNNER_TEMP/esiti"
+          node misura/pb.mjs "$RUNNER_TEMP/esiti"
       - name: Playwright
         if: false
         working-directory: misura
