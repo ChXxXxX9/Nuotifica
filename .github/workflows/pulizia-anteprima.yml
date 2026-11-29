@@ -1,0 +1,25 @@
+name: Pulizia anteprima indice
+
+# Una volta sola: cancella privato/anteprimaIndice (anteprima tolta dall'Admin il 29/11/2026).
+on:
+  push:
+    branches: [pulizia-anteprima]
+    paths: ['controller/src/pulizia-anteprima.js', '.github/workflows/pulizia-anteprima.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  pulizia:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Cancella l'anteprima
+        working-directory: controller
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: node src/pulizia-anteprima.js
