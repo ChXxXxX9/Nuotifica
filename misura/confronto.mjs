@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { writeFileSync } from 'node:fs';
 import { join, extname } from 'node:path';
 
-const [cartellaPrima, cartellaDopo, uscita] = process.argv.slice(2);
+const [cartellaPrima, cartellaDopo, uscita, fileScomprimi] = process.argv.slice(2);
 const SITO = 'https://cloro.web.app';
 const TIPI = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.png': 'image/png',
@@ -121,6 +121,35 @@ for (const [nome, cartella] of [['prima', cartellaPrima], ['dopo', cartellaDopo]
   for (const [nb, b] of [['Chromium', chromium], ['WebKit', webkit]]) {
     await tastoGoogle(`${nome} · tasto Google, chi non è entrato (${nb})`, b, cartella, null);
     await tastoGoogle(`${nome} · tasto Google, dopo una copia scaduta (${nb})`, b, cartella, COPIA);
+  }
+}
+// Classifiche compresse: si aprono uguali in Chromium e WebKit (con DecompressionStream e con il ripiego)?
+{
+  const zlib = await import('node:zlib');
+  const testo = Array.from({ length: 8000 }, (_, i) => `rossi-mario-${i}|Mario Rossì ${i}|2010|Società Nuoto Città ${i % 50}|${60000 + i}|2026-11-08`).join('~');
+  const doc = JSON.stringify({ righe: testo, b: { 'rossi-mario-1': 3 }, p: { 'rossi-mario-1': 2 }, bd: 'x', parziale: false });
+  const z = zlib.gzipSync(Buffer.from(doc), { level: 9 }).toString('base64');
+  const codice = await readFile(fileScomprimi);
+  for (const [nb, b] of [['Chromium', chromium], ['WebKit', webkit]]) {
+    const browser = await b.launch();
+    const context = await browser.newContext();
+    await context.route(`${SITO}/**`, (route) => (new URL(route.request().url()).pathname === '/prova-scomprimi.js'
+      ? route.fulfill({ status: 200, body: codice, headers: { 'content-type': 'text/javascript' } })
+      : route.fulfill({ status: 200, body: '<!doctype html><title>x</title>', headers: { 'content-type': 'text/html' } })));
+    const page = await context.newPage();
+    await page.goto(`${SITO}/`);
+    const r = await page.evaluate(async ({ z, atteso }) => {
+      const m = await import('/prova-scomprimi.js');
+      const a = await m.scomprimiTesto(z);
+      const salva = window.DecompressionStream;
+      window.DecompressionStream = undefined;
+      const b = await m.scomprimiTesto(z);
+      window.DecompressionStream = salva;
+      return { nativo: a === atteso, ripiego: b === atteso, conDecompressionStream: typeof salva === 'function' };
+    }, { z, atteso: doc }).catch((e) => ({ errore: e.message }));
+    await browser.close();
+    esiti.push({ nome: `scomprimi (${nb})`, ...r });
+    log(`scomprimi (${nb}): ${JSON.stringify(r)}`);
   }
 }
 writeFileSync(`${uscita}/confronto.json`, JSON.stringify(esiti, null, 1));

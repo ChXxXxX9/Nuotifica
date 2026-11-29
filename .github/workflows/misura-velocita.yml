@@ -56,7 +56,7 @@ jobs:
         working-directory: misura
         run: |
           mkdir -p "$RUNNER_TEMP/esiti"
-          node confronto.mjs "$RUNNER_TEMP/sito-main" "$RUNNER_TEMP/sito-veloce" "$RUNNER_TEMP/esiti" > "$RUNNER_TEMP/esiti/confronto.txt" 2>&1 || echo "confronto non riuscito, vedi esiti"
+          node confronto.mjs "$RUNNER_TEMP/sito-main" "$RUNNER_TEMP/sito-veloce" "$RUNNER_TEMP/esiti" "$RUNNER_TEMP/veloce/public/js/scomprimi.js" > "$RUNNER_TEMP/esiti/confronto.txt" 2>&1 || echo "confronto non riuscito, vedi esiti"
       - name: Pesi delle letture
         if: false
         env:
