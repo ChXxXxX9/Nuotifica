@@ -445,6 +445,9 @@ p { margin: 0; }
 }
 .badge-pb { background: var(--cloro); color: var(--su-cloro); }
 .badge-sb { border: 1px solid var(--acqua); color: var(--acqua); }
+/* Etichetta dei tempi limite (scelta dall'admin, es. "Italiani"). */
+.badge-limite { border: 1px solid var(--arancio); color: var(--arancio); white-space: nowrap; }
+.etichette-personale { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .badge-tenue { background: var(--linea); color: var(--tenue-2); }
 .badge-tipo { border: 1px dashed var(--tenue); color: var(--tenue-2); text-transform: none; letter-spacing: 0; }
 .punti { color: var(--acqua); font-weight: 700; font-size: 12px; white-space: nowrap; }

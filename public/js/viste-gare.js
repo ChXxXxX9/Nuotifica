@@ -8,6 +8,7 @@ import {
 } from './formato.js';
 import { codiciPerSesso } from './categorie.js';
 import { seguiAtleta, eSeguito } from './viste-atleti.js';
+import { preparaEtichette, etichetteLimiti, htmlEtichette } from './etichette-limiti.js';
 import { riempiPosizioni } from './posizioni.js';
 import { tastoInfo } from './spiegazioni.js';
 import {
@@ -287,7 +288,7 @@ export function analisiParziali(r, dist) {
 
 /** Scheda di un risultato: tempo, posizioni, punti e parziali disegnati. */
 export function schedaRisultato({
-  r, codice, batteria, nomeBatt, posTot, extra = '', nota = '', rif = '',
+  r, codice, batteria, nomeBatt, posTot, extra = '', nota = '', rif = '', etichette = [],
 }) {
   const dist = metri(codice);
   const { passaggi, frazioni, delta, veloce, lenta } = analisiParziali(r, dist);
@@ -321,6 +322,7 @@ export function schedaRisultato({
         <div>
           <span class="dettaglio-tempo">${r.t ? esc(tempo(r.t)) : esc(r.x ?? '–')}</span>
           ${r.b ? `<span class="badge ${r.b === 'PB' ? 'badge-pb' : 'badge-sb'}">${r.b === 'PB' ? 'PERSONALE' : 'STAGIONALE'}</span>` : ''}
+          ${htmlEtichette(etichette)}
         </div>
         <span class="dettaglio-dove">${esc([nomeBatt ?? (batteria ? `Batteria ${batteria}` : ''), r.c ? `corsia ${r.c}` : ''].filter(Boolean).join(' · '))}</span>
       </div>
@@ -359,11 +361,14 @@ export function schedaRisultato({
     </div>`;
 }
 
-function rigaRisultato(i, r, { posizione, sotto, indice } = {}) {
+function rigaRisultato(i, r, {
+  posizione, sotto, indice, limiti = [],
+} = {}) {
   const seguito = r.k && eSeguito(r.k);
   const etichette = [
     indice != null ? `<span class="punti punti-annata">${esc(scriviIndice(indice))} IA</span>` : '',
     r.b ? `<span class="badge ${r.b === 'PB' ? 'badge-pb' : 'badge-sb'}">${r.b}</span>` : '',
+    htmlEtichette(limiti),
     r.pt ? `<span class="punti">${r.pt} pt</span>` : '',
   ].join('');
   return `
@@ -420,6 +425,10 @@ export function filtraEvento(evento, { sede = '', categoria = '', sx, st } = {})
 /** Righe e HTML per la vista "batterie", "classifica" o "annata". Le righe servono ad aprire le schede. */
 function costruisciElenco(evento, vista, contesto = {}) {
   const righe = [];
+  // Etichette dei tempi limite (es. "Italiani") per ogni tempo.
+  const lim = (r, b) => etichetteLimiti({
+    t: r.t, c: evento.c, v: contesto.v, sx: contesto.sx, y: r.y, d: b?.d,
+  });
   const posTot = posizioniClassifica(evento);
   const conTurni = new Set(evento.b.map((b) => b.tu)).size > 1;
   if (vista === 'annata') {
@@ -434,10 +443,13 @@ function costruisciElenco(evento, vista, contesto = {}) {
     }));
     const ordinati = [...conIndice.filter((z) => z.indice != null).sort((a, b) => b.indice - a.indice), ...conIndice.filter((z) => z.indice == null)];
     const pezzi = ordinati.map(({ x, indice }, n) => {
+      const et = lim(x.r, x.b);
       righe.push({
-        r: x.r, codice: evento.c, batteria: x.b.n, nomeBatt: nomeBatteria(x.b, conTurni), posTot: posizioni.get(x.r), d: x.b.d,
+        r: x.r, codice: evento.c, batteria: x.b.n, nomeBatt: nomeBatteria(x.b, conTurni), posTot: posizioni.get(x.r), d: x.b.d, etichette: et,
       });
-      return rigaRisultato(righe.length - 1, x.r, { posizione: indice != null ? n + 1 : '–', sotto: indice != null ? `${posizioni.get(x.r)}° cl.` : '', indice });
+      return rigaRisultato(righe.length - 1, x.r, {
+        posizione: indice != null ? n + 1 : '–', sotto: indice != null ? `${posizioni.get(x.r)}° cl.` : '', indice, limiti: et,
+      });
     });
     return {
       righe,
@@ -451,20 +463,22 @@ function costruisciElenco(evento, vista, contesto = {}) {
     const html = batterie.map((b) => `
       <h3 class="batteria-titolo ${b.fi ? 'titolo-finale' : ''}"><span>${esc(nomeBatteria(b, conTurni))}</span><span>${esc([b.sede, b.d ? periodo(b.d) : ''].filter(Boolean).join(' · '))}</span></h3>
       <ol class="risultati">${b.r.map((r) => {
+    const et = lim(r, b);
     righe.push({
-      r, codice: evento.c, batteria: b.n, nomeBatt: nomeBatteria(b, conTurni), posTot: posTot(r), d: b.d,
+      r, codice: evento.c, batteria: b.n, nomeBatt: nomeBatteria(b, conTurni), posTot: posTot(r), d: b.d, etichette: et,
     });
-    return rigaRisultato(righe.length - 1, r);
+    return rigaRisultato(righe.length - 1, r, { limiti: et });
   }).join('')}</ol>`).join('');
     return { righe, html };
   }
   const { conTempo, senza, posizioni } = classificaEvento(filtraEvento(evento, contesto));
   const pezzi = conTempo.map((x) => {
     const pos = posizioni.get(x.r);
+    const et = lim(x.r, x.b);
     righe.push({
-      r: x.r, codice: evento.c, batteria: x.b.n, nomeBatt: nomeBatteria(x.b, conTurni), posTot: pos, d: x.b.d,
+      r: x.r, codice: evento.c, batteria: x.b.n, nomeBatt: nomeBatteria(x.b, conTurni), posTot: pos, d: x.b.d, etichette: et,
     });
-    return rigaRisultato(righe.length - 1, x.r, { posizione: pos, sotto: siglaBatteria(x.b) });
+    return rigaRisultato(righe.length - 1, x.r, { posizione: pos, sotto: siglaBatteria(x.b), limiti: et });
   });
   for (const x of senza) {
     righe.push({ r: x.r, codice: evento.c, batteria: x.b.n, nomeBatt: nomeBatteria(x.b, conTurni), posTot: null });
@@ -477,10 +491,12 @@ export async function vistaGara(id) {
   clearInterval(timerTribuna);
   const qui = () => percorso() === `gara/${id}`;
   if (!giaInCache(`gara:${id}`)) caricamento('Apro la gara…', { tab: 'gare' });
+  // Etichette dei tempi limite: si caricano insieme alla gara.
+  const etichettePronte = preparaEtichette();
 
   let gara;
   try {
-    gara = await leggiGaraCache(id);
+    [gara] = await Promise.all([leggiGaraCache(id), etichettePronte]);
   } catch (err) {
     if (qui()) paginaErrore(err);
     return;

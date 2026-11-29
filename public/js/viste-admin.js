@@ -337,7 +337,7 @@ async function limiti() {
     <a class="bottone" href="#/admin?sez=limiti&id=nuovo" style="margin:10px 0 16px">+ Nuovi tempi limite</a>
     ${ordinati.length ? `<ul class="elenco elenco-admin">${ordinati.map((l) => `
       <li class="scheda riga-limite">
-        <a href="#/admin?sez=limiti&id=${encodeURIComponent(l.id)}"><b>${esc(l.nome)}</b><span>${esc(`${nomeStagione(l.st)} · vasca ${l.vasca} m · ${Object.keys(l.t ?? {}).length} tempi`)}</span></a>
+        <a href="#/admin?sez=limiti&id=${encodeURIComponent(l.id)}"><b>${esc(l.nome)}${l.etichetta ? ` <span class="badge badge-limite">${esc(l.etichetta)}</span>` : ''}</b><span>${esc(`${nomeStagione(l.st)} · vasca ${l.vasca} m · ${Object.keys(l.t ?? {}).length} tempi`)}</span></a>
         <span class="stato-consiglio stato-${l.stato === 'pubblicato' ? 'fatto' : l.stato === 'bozza' ? 'nuovo' : 'letto'}">${esc({ bozza: 'Bozza', 'da-notificare': 'In pubblicazione', pubblicato: 'Pubblicato' }[l.stato] ?? l.stato)}</span>
       </li>`).join('')}</ul>` : '<p class="nota">Ancora nessuno.</p>'}`), null, { classeBody: 'senza-tab' });
 }
@@ -346,7 +346,7 @@ function editorLimite(l) {
   const corrente = Number(stagioneCorrente());
   const nuovo = !l;
   const dati = {
-    nome: l?.nome ?? '', st: String(l?.st ?? corrente), vasca: Number(l?.vasca ?? 25), t: { ...(l?.t ?? {}) }, stato: l?.stato ?? 'bozza',
+    nome: l?.nome ?? '', etichetta: l?.etichetta ?? '', st: String(l?.st ?? corrente), vasca: Number(l?.vasca ?? 25), t: { ...(l?.t ?? {}) }, stato: l?.stato ?? 'bozza',
   };
   const usate = new Set(Object.keys(dati.t).map((k) => k.split('|')[2]));
   let colonne = COLONNE.filter((c) => usate.has(c));
@@ -363,6 +363,8 @@ function editorLimite(l) {
           <label class="campo">Stagione<select name="st">${[corrente + 1, corrente, corrente - 1].map((x) => `<option value="${x}" ${String(x) === dati.st ? 'selected' : ''}>${nomeStagione(x)}</option>`).join('')}</select></label>
           <label class="campo">Vasca<select name="vasca">${[25, 50].map((v) => `<option value="${v}" ${v === dati.vasca ? 'selected' : ''}>${v} m</option>`).join('')}</select></label>
         </div>
+        <label class="campo">Etichetta (facoltativa)<input name="etichetta" maxlength="16" value="${esc(dati.etichetta)}" placeholder="Es. Italiani, Criteria, Regionali"></label>
+        <p class="nota" style="margin-top:-6px">Se la scrivi, compare come PB e SB accanto a ogni tempo che rispetta questi limiti (stessa stagione e vasca, gara, sesso e categoria dell'atleta), anche per i tempi già nuotati. Vuota: nessuna etichetta.</p>
         <section class="carica-file">
           <b>Carica da file</b>
           <p class="nota">Un file Excel (.xlsx) o CSV con una riga per gara e sesso e una colonna per categoria. Scarica il modello, compilalo e ricaricalo: si riempie tutto da solo.</p>
@@ -405,6 +407,7 @@ function editorLimite(l) {
       const f = el.querySelector('form');
       const leggiCampi = () => {
         dati.nome = f.nome.value.trim();
+        dati.etichetta = f.etichetta.value.trim().slice(0, 16);
         dati.st = f.st.value;
         dati.vasca = Number(f.vasca.value);
         el.querySelectorAll('[data-cella]').forEach((x) => {
@@ -480,7 +483,7 @@ function editorLimite(l) {
         const stato2 = dati.stato === 'pubblicato' ? 'pubblicato' : pubblica ? 'da-notificare' : 'bozza';
         try {
           const id = await conAttesa(e.submitter, () => api.salvaLimite(nuovo ? null : l.id, {
-            nome: dati.nome, st: dati.st, vasca: dati.vasca, t: dati.t, stato: stato2,
+            nome: dati.nome, etichetta: dati.etichetta, st: dati.st, vasca: dati.vasca, t: dati.t, stato: stato2,
           }));
           stato.cache.delete('limiti');
           avviso(stato2 === 'da-notificare' ? 'Pubblicati: la notifica parte entro 5 minuti.' : 'Salvato.');

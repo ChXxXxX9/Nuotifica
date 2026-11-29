@@ -18,6 +18,7 @@ import { riempiPosizioni } from './posizioni.js';
 import { riempiAnnata } from './annata.js';
 import { tastoInfo } from './spiegazioni.js';
 import { riferimentiIndice, indiceAtleta, esordienteIndice } from './indice-uso.js';
+import { preparaEtichette, etichetteLimiti, htmlEtichette } from './etichette-limiti.js';
 
 export const MAX_SEGUITI = 10;
 
@@ -361,8 +362,9 @@ function grafico(punti) {
 export async function vistaAtleta(k) {
   const qui = () => percorso() === `atleta/${encodeURIComponent(k)}` || percorso() === `atleta/${k}`;
   if (!giaInCache(`atleta:${k}`)) caricamento('Apro la scheda…');
-  // I riferimenti dell'Indice Cloro arrivano insieme alla scheda, non dopo.
+  // I riferimenti dell'Indice Cloro e le etichette dei tempi limite arrivano insieme alla scheda, non dopo.
   const rifIndice = riferimentiIndice().catch(() => null);
+  const etichettePronte = preparaEtichette();
   let a;
   try {
     a = await leggiAtleta(k);
@@ -409,8 +411,13 @@ export async function vistaAtleta(k) {
   const aperti = new Set();
   const st = stagioneCorrente();
   // Indice Cloro della stagione in corso (se non ha ancora tempi, quello della scorsa), per tutti, Esordienti compresi.
-  const indice = indiceAtleta(risultati, a, await rifIndice);
+  const [rif] = await Promise.all([rifIndice, etichettePronte]);
+  const indice = indiceAtleta(risultati, a, rif);
   if (!qui()) return;
+  // Etichette dei tempi limite di un tempo dell'atleta (es. "Italiani").
+  const limitiDi = (x) => etichetteLimiti({
+    t: x.t, c: x.c, v: x.v, sx: a.sx, y: a.y, d: x.d, tp: x.tp,
+  });
   const esordiente = indice && esordienteIndice(a, indice.st);
 
   /* Scheda di una prestazione: la stessa delle gare (parziali, punti, posizioni, indice annata). */
@@ -422,6 +429,7 @@ export async function vistaAtleta(k) {
     nomeBatt: [x.cat, `vasca ${x.v} m`].filter(Boolean).join(' · '),
     rif: [`atleta ${k}`, nomeGara(x.c, { breve: true }), `vasca ${x.v}`, x.d, x.t ? tempo(x.t) : x.x, x.g ? `gara ${x.g}` : x.gn].filter(Boolean).join(' · '),
     nota: x.tp ? `<p class="nota-tipo">${esc(fraseTipo(x.tp, x.og))}</p>` : '',
+    etichette: limitiDi(x),
     extra: `<p class="nota" style="margin:8px 0 0">${esc([giorno(x.d), x.gn, x.f === 1 ? 'migliore della stagione dalle graduatorie' : ''].filter(Boolean).join(' · '))}</p>
       ${x.ci ? `<a class="bottone bottone-secondario bottone-piccolo" style="margin-top:10px" href="#/gara/${encodeURIComponent(x.g)}?c=${encodeURIComponent(x.ci)}&e=${encodeURIComponent(x.c)}&a=${encodeURIComponent(k)}">Apri la gara</a>`
     : /^n\d+$/.test(x.g ?? '') ? '<span data-apri-gara></span>' : ''}`,
@@ -469,6 +477,7 @@ export async function vistaAtleta(k) {
             <span class="etichette" style="display:flex;gap:6px">
               ${x.tp ? `<span class="badge badge-tipo">${esc(etichettaTipo(x.tp))}</span>` : ''}
               ${x.b ? `<span class="badge ${x.b === 'PB' ? 'badge-pb' : 'badge-sb'}">${x.b}</span>` : ''}
+              ${htmlEtichette(limitiDi(x))}
               ${x.b === 'PB' && x.dp ? `<span class="punti">${esc(differenza(x.dp))}</span>` : (x.pt ? `<span class="punti">${x.pt} pt</span>` : '')}
             </span>
           </span>
@@ -540,6 +549,7 @@ export async function vistaAtleta(k) {
                   <b>${esc(tempo(x.t))}</b>
                   <span>${esc(giorno(x.d))}${x.pt ? ` · ${x.pt} pt` : ''}</span>
                   ${x.tp ? `<span class="badge badge-tipo">${esc(etichettaTipo(x.tp))}</span>` : ''}
+                  ${limitiDi(x).length ? `<span class="etichette-personale">${htmlEtichette(limitiDi(x))}</span>` : ''}
                 </button>`).join('')}
             </div>
             ${g ? `

@@ -231,7 +231,9 @@ service cloud.firestore {
         && request.resource.data.nome is string && request.resource.data.nome.size() <= 80
         && request.resource.data.vasca in [25, 50]
         && request.resource.data.t is map && request.resource.data.t.size() <= 400
-        && request.resource.data.stato in ['bozza', 'da-notificare', 'pubblicato'];
+        && request.resource.data.stato in ['bozza', 'da-notificare', 'pubblicato']
+        // Etichetta facoltativa (es. "Italiani"), come PB e SB accanto ai tempi che rispettano i limiti.
+        && (!('etichetta' in request.resource.data) || (request.resource.data.etichetta is string && request.resource.data.etichetta.size() <= 16));
       allow delete: if admin();
     }
 

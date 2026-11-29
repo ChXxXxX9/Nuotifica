@@ -438,7 +438,7 @@ export async function vistaLimiti() {
         ${limiti.length ? `<ul class="elenco elenco-limiti">${limiti.map((l) => `
           <li class="scheda limite-voce">
             <a href="#/limiti/${encodeURIComponent(l.id)}">
-              <b>${esc(l.nome)}</b>
+              <b>${esc(l.nome)}${l.etichetta ? ` <span class="badge badge-limite">${esc(l.etichetta)}</span>` : ''}</b>
               <small>${esc(`Vasca ${l.vasca} m · stagione ${nomeStagione(l.st)} · ${Object.keys(l.t ?? {}).length} tempi`)}</small>
             </a>
             <label class="interruttore"><input type="checkbox" data-segui-limite="${esc(l.id)}" ${seguiti.has(l.id) ? 'checked' : ''}><span>Seguo</span></label>
@@ -625,7 +625,7 @@ export async function vistaLimite(id) {
       ${barraTop({ indietro: true })}
       <main class="pagina">
         <h1 class="titolo-pagina" style="font-size:24px">${esc(l.nome)}</h1>
-        <p class="intro">${esc(`Vasca ${l.vasca} m · stagione ${nomeStagione(l.st)}`)}</p>
+        <p class="intro">${esc(`Vasca ${l.vasca} m · stagione ${nomeStagione(l.st)}`)}${l.etichetta ? ` · etichetta <span class="badge badge-limite">${esc(l.etichetta)}</span> sui tempi che li rispettano` : ''}</p>
         <div class="segmenti" role="tablist" aria-label="Sesso">
           ${['M', 'F'].filter((x) => categorieDi(x).length).map((x) => `<button class="segmento" role="tab" data-sx="${x}" aria-selected="${sx === x}">${x === 'M' ? 'Maschi' : 'Femmine'}</button>`).join('')}
         </div>
