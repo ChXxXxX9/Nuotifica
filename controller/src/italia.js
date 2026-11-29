@@ -373,7 +373,7 @@ export async function aggiornaRiassunti({ rtdb, ids, log = console.log }) {
     while (coda.length) {
       const id = coda.shift();
       try {
-        const r = riassuntoSquadra(await rtdb.leggi(`sqs/${id}`), punti, indice);
+        const r = riassuntoSquadra(await rtdb.leggi(`sqs/${id}`), indice);
         if (r) {
           voci[`sqx/${id}`] = r;
           fatti++;

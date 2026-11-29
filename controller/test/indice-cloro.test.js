@@ -6,7 +6,7 @@ import {
 } from '../src/indice-cloro.js';
 import { datiClassificaIndice, voceIndice } from '../src/graduatorie.js';
 import { riassuntoSquadra, leggiRiassuntoSquadra, rigaSquadra } from '../src/dati-italia.js';
-import { punti, tabella } from '../src/punti.js';
+import { tabella } from '../src/punti.js';
 
 // Riferimenti finti, solo numeri: D 10 in vasca da 25, nessuna correzione delle gare, bonus età 100 a 12 anni.
 const zeri = (n) => new Array(n).fill(0);
@@ -173,7 +173,7 @@ test('riassunto della squadra: indice di sempre nuovo (ic3)', () => {
     s2025: stagione(2025, membri, [...tempi('a', ['100SL', 500], ['200SL', 500], ['400SL', 500])]),
   };
   const indice = { rif: RIF, bonus: { 2024: RIF.B }, conclusa: 2025 };
-  const r = riassuntoSquadra(doc, punti, indice);
+  const r = riassuntoSquadra(doc, indice);
   const sq = leggiRiassuntoSquadra(r);
   assert.equal(sq.ic3.length, 2);
   const [a, b] = sq.ic3;
@@ -184,5 +184,5 @@ test('riassunto della squadra: indice di sempre nuovo (ic3)', () => {
   assert.ok(Math.abs(a.valore - 553) <= 1);
   assert.equal(b.k, 'b');
   assert.equal(b.completo, false);
-  assert.equal(riassuntoSquadra(doc, punti).ic3, undefined);
+  assert.equal(riassuntoSquadra(doc).ic3, undefined);
 });

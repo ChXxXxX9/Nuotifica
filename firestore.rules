@@ -250,7 +250,9 @@ service cloud.firestore {
       }
 
       function valido(d) {
-        return d.keys().hasOnly(['settori', 'gruppi', 'tipi', 'pushOn', 'tokens', 'th', 'seguiti', 'squadre', 'notSq', 'obiettivi', 'limiti', 'accettato', 'creato', 'aggiornato'])
+        return d.keys().hasOnly(['settori', 'gruppi', 'tipi', 'pushOn', 'tokens', 'th', 'seguiti', 'squadre', 'notSq', 'obiettivi', 'limiti', 'accettato', 'visti', 'creato', 'aggiornato'])
+          // Avvisi già visti (una volta sola per account, per esempio "Nuovo Indice Cloro").
+          && (!('visti' in d) || (d.visti is list && d.visti.size() <= 20))
           // Conferma dell'età e accettazione di Termini e Privacy: versione dei testi e ora.
           && (!('accettato' in d) || (d.accettato is map && d.accettato.keys().hasOnly(['v', 'eta', 'il'])
             && d.accettato.v is string && d.accettato.v.size() <= 20 && d.accettato.eta is bool && d.accettato.il is timestamp))

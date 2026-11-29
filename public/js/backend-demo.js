@@ -2,7 +2,7 @@
 import { DEMO } from './demo-dati.js';
 import { impronta } from './impronta.js';
 import { riassuntoSquadra } from './dati-italia.js';
-import { punti } from './punti.js';
+import { indiceStagione } from './indice-cloro.js';
 const ora = Date.now();
 const fa = (ore) => new Date(ora - ore * 3_600_000);
 const U = 'https://www.esempio.it/wp-content/uploads/2026';
@@ -121,22 +121,37 @@ const limiti = [{
   },
 }];
 
+/** Riferimenti inventati del nuovo Indice Cloro per l'anteprima: bonus età che cala fino ai 19 anni, nessun'altra correzione. */
+function rifDemo() {
+  const oggi = new Date();
+  const conclusa = (oggi.getMonth() >= 8 ? oggi.getFullYear() : oggi.getFullYear() - 1) - 1;
+  const fasce = ['Esordienti', 'fino a 14', '15-17', '18 e oltre'];
+  const gare = ['50SL', '100SL', '200SL', '400SL', '800SL', '1500SL', '50DO', '100DO', '200DO', '50RA', '100RA', '200RA', '50FA', '100FA', '200FA', '100MI', '200MI', '400MI'];
+  const perGruppo = (n) => Object.fromEntries(['M', 'F'].flatMap((sx) => fasce.map((f) => [`${sx}|${f}`, new Array(n).fill(0)])));
+  const bonus = Array.from({ length: 22 }, (_, i) => Math.max(0, 10 - i) * 25);
+  return {
+    v: 'demo', conclusa, tab: '2026-09-01', eta0: 9, eta1: 30, zDa: conclusa, D: perGruppo(18), G: perGruppo(72), S: 0,
+    Z: { M: { [`s${conclusa}`]: 0 }, F: { [`s${conclusa}`]: 0 } },
+    B: Object.fromEntries(['M', 'F'].flatMap((sx) => gare.map((c) => [`${sx}|${c}`, bonus]))),
+  };
+}
+
 /** Classifiche di prova dagli atleti di esempio (come quelle che scrive il controllore dalle graduatorie). */
 function classificaDemo(id) {
   const [st, a, b, c] = id.split('-');
   const righe = [];
   for (const [k, x] of Object.entries(DEMO.atleti)) {
-    if (a === 'indice') {
+    if (a === 'indice3') {
       if (x.sx !== b) continue;
-      const punti = (x.r ?? []).filter((v) => v.pt).map((v) => v.pt).sort((p, q) => q - p).slice(0, 3);
-      if (punti.length) righe.push([k, x.n, x.y ?? '', x.s ?? '', Math.round(punti.reduce((p, q) => p + q, 0) / punti.length), '']);
+      const v = indiceStagione((x.r ?? []).filter((r) => r.t), { sx: x.sx, y: x.y }, st, rifDemo(), rifDemo().B);
+      if (v) righe.push([k, x.n, x.y ?? '', x.s ?? '', v.valore, v.gare.join(','), ...(v.completo ? [] : ['i'])]);
       continue;
     }
     if (x.sx !== c) continue;
     const migliore = (x.r ?? []).filter((v) => v.t && String(v.v) === a && v.c === b).sort((p, q) => p.t - q.t)[0];
     if (migliore) righe.push([k, x.n, x.y ?? '', x.s ?? '', migliore.t + (st === '2026' ? 0 : 700), migliore.d]);
   }
-  righe.sort((p, q) => (a === 'indice' ? q[4] - p[4] : p[4] - q[4]));
+  righe.sort((p, q) => (a === 'indice3' ? (p.length - q.length) || q[4] - p[4] : p[4] - q[4]));
   const b2 = {};
   righe.forEach((r, i) => { b2[r[0]] = i % 3 === 0 ? i + 2 : i % 3 === 1 ? Math.max(1, i - 1) : i + 1; });
   if (righe[1]) delete b2[righe[1][0]];
@@ -303,7 +318,7 @@ export function creaBackendDemo() {
           t: Object.fromEntries(Object.entries(tab).map(([kt, righe]) => [kt, righe.join('~')])),
         };
       }
-      return riassuntoSquadra(doc, punti);
+      return riassuntoSquadra(doc, { rif: rifDemo(), bonus: {}, conclusa: rifDemo().conclusa });
     },
     async leggiStagioneSquadraItalia(id, st) {
       await pausa(40);
@@ -322,6 +337,17 @@ export function creaBackendDemo() {
       await pausa(120);
       profilo.squadre = (profilo.squadre ?? []).filter((x) => x !== id);
       if (profilo.notSq) delete profilo.notSq[id];
+    },
+    // Anteprima: riferimenti del nuovo Indice Cloro inventati (bonus età che cala fino ai 19 anni, nessun'altra correzione).
+    async leggiRiferimentiIndice() {
+      await pausa(40);
+      return rifDemo();
+    },
+    async leggiBonusIndice() {
+      return rifDemo().B;
+    },
+    async segnaVisto(uid, id) {
+      profilo.visti = [...new Set([...(profilo.visti ?? []), id])];
     },
     // Anteprima: medie inventate (circa 1'00" ogni 100 m, un po' di più per le femmine e i più giovani).
     async leggiAnnate(st) {

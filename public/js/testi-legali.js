@@ -1,4 +1,5 @@
-// Privacy, Termini d'uso, Sicurezza e minori, Domande frequenti (testi versione 2026-11-18, aggiornati il 22/11/2026).
+// Privacy, Termini d'uso, Sicurezza e minori, Domande frequenti (testi versione 2026-11-18, aggiornati il 22/11/2026
+// e, con la Parte D del nuovo Indice Cloro, il giorno in cui è andata online: DATA_PARTE_D).
 // Si aprono anche senza accesso e dal browser. I testi sono scritti per rispettare GDPR e Codice privacy:
 // non cambiarne il senso senza chiedere a chi gestisce Cloro.
 import { CONFIG } from './config.js';
@@ -7,6 +8,8 @@ import { esc, barraTop, disegna } from './nucleo.js';
 const t = esc(CONFIG.titolare);
 const mail = `<a href="mailto:${esc(CONFIG.contatto)}">${esc(CONFIG.contatto)}</a>`;
 const link = (pagina, testo) => `<a href="#/${pagina}">${testo}</a>`;
+// "Ultimo aggiornamento" di Privacy e Termini: il giorno in cui la Parte D (nuovo Indice Cloro) è andata online.
+const DATA_PARTE_D = 'DATA_DA_METTERE';
 
 // Appendice 1: la tabella diventa un elenco di schede (stesse informazioni).
 const DATI_UTENTI = [
@@ -31,7 +34,7 @@ const DATI_UTENTI = [
 
 const privacy = () => `
   <h1 class="titolo-pagina">Informativa privacy</h1>
-  <p class="nota">Ultimo aggiornamento: 22 novembre 2026</p>
+  <p class="nota">Ultimo aggiornamento: ${DATA_PARTE_D}</p>
   <p>Cloro è un servizio gratuito e non ufficiale: raccoglie risultati, tempi ed elenchi già pubblicati online da federazioni, comitati e organizzatori delle gare, e li mostra in un unico posto, con notifiche. Qui spieghiamo quali dati trattiamo, perché e quali sono i tuoi diritti.</p>
 
   <h2>1. Chi siamo</h2>
@@ -55,7 +58,7 @@ const privacy = () => `
   <p>Sul tuo dispositivo Cloro salva copie dei dati e le tue preferenze, solo per aprirsi più in fretta e funzionare anche con poca rete. Per proteggere l'app, reCAPTCHA salva anche un cookie tecnico (_GRECAPTCHA), necessario alla sua analisi. Sono dati tecnici: non usiamo cookie di profilazione né strumenti di statistica, e non serve il tuo consenso. Non facciamo pubblicità e non vendiamo né cediamo i dati a nessuno.</p>
 
   <h2>4. Gli atleti</h2>
-  <p><strong>Quali dati.</strong> Nome e cognome, anno di nascita, sesso, società, regione o comitato, gare nuotate con tempi, parziali, posizioni, batteria, corsia ed esito. Da questi dati Cloro calcola punti World Aquatics, personali e stagionali, Indice Cloro, Indice annata, posizioni in classifica e tempi limite raggiunti.</p>
+  <p><strong>Quali dati.</strong> Nome e cognome, anno di nascita, sesso, società, regione o comitato, gare nuotate con tempi, parziali, posizioni, batteria, corsia ed esito. Da questi dati Cloro calcola punti World Aquatics, personali e stagionali, Indice Cloro (anche nelle squadre), Indice annata, posizioni in classifica e tempi limite raggiunti. Per calcolare l'Indice Cloro e l'Indice annata confronta i tempi con quelli degli altri atleti d'Italia, per esempio con i migliori della stessa età.</p>
   <p><strong>Da dove vengono.</strong> Da risultati, classifiche ed elenchi (ammessi, start list, iscritti) pubblicati online da federazioni, comitati e organizzatori delle gare: fonti accessibili al pubblico. Se ce lo chiedi, ti diciamo da quali fonti vengono i tuoi dati.</p>
   <p><strong>Perché.</strong> Per permettere a nuotatori, famiglie, allenatori e appassionati di consultare in un unico posto risultati, progressi e classifiche, e di ricevere notifiche sugli atleti che seguono.</p>
   <p><strong>Base giuridica.</strong> Il legittimo interesse di Cloro e dei suoi utenti a informarsi sullo sport (art. 6.1.f GDPR). Lo abbiamo valutato tenendo conto dei diritti degli atleti, con attenzione particolare ai minori, e abbiamo scelto queste protezioni:</p>
@@ -69,7 +72,7 @@ const privacy = () => `
   </ul>
   <p><strong>Testi dei documenti.</strong> Leggiamo il testo degli elenchi pubblicati dal Comitato per avvisare chi segue un atleta quando compare in un elenco. Questi testi li cancelliamo a fine stagione.</p>
   <p><strong>Per quanto tempo.</strong> I risultati restano come archivio sportivo finché Cloro esiste, salvo richiesta di toglierli.</p>
-  <p><strong>Punteggi e classifiche.</strong> Sono calcoli automatici sui tempi. Non prendiamo decisioni automatiche che abbiano effetti giuridici o simili sulle persone.</p>
+  <p><strong>Punteggi e classifiche.</strong> Sono calcoli automatici sui tempi, spiegati nelle ${link('domande', 'Domande frequenti')}, e il modo di calcolarli può cambiare nel tempo. Non sono giudizi sulla persona, e non prendiamo decisioni automatiche che abbiano effetti giuridici o simili sulle persone.</p>
 
   <h2>5. Togliere una scheda o chiedere "Solo risultati"</h2>
   <p>L'atleta (dai 14 anni) o un genitore possono chiedere:</p>
@@ -101,7 +104,7 @@ const privacy = () => `
 
 const termini = () => `
   <h1 class="titolo-pagina">Termini d'uso</h1>
-  <p class="nota">Ultimo aggiornamento: 18 novembre 2026</p>
+  <p class="nota">Ultimo aggiornamento: ${DATA_PARTE_D}</p>
   <p>Questi termini sono le regole per usare Cloro. Iscrivendoti dichiari di averli letti e di accettarli, insieme all'${link('privacy', 'informativa privacy')}.</p>
 
   <h2>1. Cos'è Cloro</h2>
@@ -132,7 +135,7 @@ const termini = () => `
   <p>Per proteggere gli atleti, soprattutto i più giovani, controlliamo gli usi anomali, come descritto nell'${link('privacy', 'informativa privacy')}. Se un account viola questi termini possiamo avvisarlo, sospenderlo o chiuderlo, anche senza preavviso nei casi gravi. Se c'è il sospetto di un reato, possiamo segnalarlo alle autorità.</p>
 
   <h2>6. Dati, errori e stime</h2>
-  <p>I dati vengono da fonti pubbliche e da calcoli automatici. Possono contenere errori, ritardi o mancanze, anche se li controlliamo. Punti, indici, classifiche, proiezioni e tempi limite sono informazioni non ufficiali: prima di decisioni importanti (iscrizioni, qualificazioni, orari) controlla sempre i documenti ufficiali. Se trovi un errore, segnalacelo e lo correggiamo.</p>
+  <p>I dati vengono da fonti pubbliche e da calcoli automatici. Possono contenere errori, ritardi o mancanze, anche se li controlliamo. Punti, indici, classifiche, proiezioni e tempi limite sono informazioni non ufficiali: prima di decisioni importanti (iscrizioni, qualificazioni, orari) controlla sempre i documenti ufficiali. Il modo di calcolare punti, indici e classifiche può cambiare nel tempo: quando cambia, possono cambiare anche valori e posizioni, comprese quelle delle stagioni passate. Se trovi un errore, segnalacelo e lo correggiamo.</p>
 
   <h2>7. Notifiche</h2>
   <p>Facciamo il possibile perché le notifiche arrivino in tempo, ma non possiamo garantirlo: dipendono anche dalle fonti, dalla rete e dal tuo dispositivo. Non affidarti solo a Cloro per orari, iscrizioni e scadenze.</p>
@@ -162,7 +165,7 @@ const sicurezza = () => `
   <h2>Cosa mostra Cloro</h2>
   <ul>
     <li>Nome, anno di nascita, società e regione dell'atleta.</li>
-    <li>Gare, tempi, parziali, posizioni e punteggi calcolati da questi.</li>
+    <li>Gare, tempi, parziali, posizioni e i punteggi che Cloro calcola da questi, come l'Indice Cloro.</li>
     <li>Quando l'atleta compare in un elenco pubblicato dal Comitato (ammessi, start list, iscritti).</li>
   </ul>
   <p>Sono informazioni già pubblicate da federazioni, comitati e organizzatori delle gare.</p>
@@ -180,6 +183,8 @@ const sicurezza = () => `
     <li>Ogni account può seguire al massimo 10 atleti.</li>
     <li>Controlliamo gli account che seguono molti ragazzi sotto i 14 anni di società diverse: chi gestisce Cloro valuta ogni caso e può sospendere l'account.</li>
     <li>Per gli atleti sotto i 14 anni le notifiche dicono solo che c'è un elenco nuovo: i dettagli si vedono aprendo l'app.</li>
+    <li>Gli Esordienti vedono il loro Indice Cloro solo nella scheda: non entrano nelle classifiche dell'Indice.</li>
+    <li>Indici e classifiche sono calcoli sportivi, non giudizi sulla persona. Usarli per deridere o mettere sotto pressione qualcuno è vietato dai ${link('termini', 'Termini d\'uso')}.</li>
     <li>Copiare i dati in massa o usare Cloro per avvicinare un atleta fuori dallo sport è vietato dai ${link('termini', 'Termini d\'uso')}.</li>
   </ul>
 
@@ -210,7 +215,16 @@ const DOMANDE = [
   ['Perché devo fare l\'accesso?', 'Perché molti atleti sono minorenni: i loro risultati li vede solo chi è iscritto, e non finiscono sui motori di ricerca.'],
   ['Come si installa?', 'Cloro funziona solo come app installata. Su Android apri il sito con Chrome e scegli "Installa app". Su iPhone apri il sito con Safari, tocca Condividi e poi "Aggiungi alla schermata Home". Sul computer usa Chrome o Edge e l\'icona di installazione nella barra dell\'indirizzo.'],
   ['Le notifiche non arrivano. Cosa faccio?', 'Controlla di aver aperto Cloro dall\'icona sulla schermata Home e di aver permesso le notifiche. Su iPhone serve un sistema aggiornato. Poi controlla in Impostazioni che gli avvisi che vuoi siano attivi.'],
-  ['Cos\'è l\'Indice Cloro?', 'Un numero unico per atleta: la media pesata (50%, 30%, 20%) dei punti delle sue tre gare migliori della stagione.'],
+  // Parte D (nuovo Indice Cloro): le domande sugli indici, nell'ordine dell'Appendice 4.
+  ['Cos\'è l\'Indice Cloro?', 'Un numero che dice quanto è forte un atleta in una stagione, tenendo conto della sua età. Si calcola con le sue 3 gare diverse migliori: la prima conta per il 50%, la seconda per il 30%, la terza per il 20%. Se le gare sono meno di 3, quelle che mancano valgono 0.'],
+  ['Come si calcola?', 'Ogni tempo diventa un punteggio, partendo dai punti World Aquatics. Poi Cloro lo rende confrontabile tra vasca da 25 e da 50, tra le età (chi è più giovane riceve un bonus, che copre i tre quarti della distanza tra i migliori d\'Italia della sua età e i migliori adulti), tra le gare (velocisti, mezzofondisti e specialisti di ogni stile partono alla pari), tra maschi e femmine e tra gli anni (chi era tra i migliori in passato vale quanto chi è tra i migliori oggi). L\'indice dice com\'è andata una stagione, non come andranno le prossime.'],
+  ['Quando cambia?', 'Appena esce un tempo nuovo, e durante la stagione può solo salire. A fine stagione può spostarsi di poco, una volta sola. Se Cloro cambia il modo di calcolarlo, possono cambiare anche gli indici delle stagioni passate.'],
+  ['Perché un atleta non è in classifica?', 'Nelle classifiche dell\'Indice entrano gli atleti di Categoria (dai Ragazzi in su) con almeno 3 gare diverse nella stagione. Gli altri sono in fondo, senza posizione. Gli Esordienti vedono il loro indice nella scheda, ma non entrano nelle classifiche dell\'Indice.'],
+  ['Perché nella Home vedo l\'indice della stagione scorsa?', 'A inizio stagione, finché un atleta non ha 3 gare diverse nella stagione nuova, la Home mostra l\'indice della stagione scorsa, con la scritta "stagione scorsa".'],
+  ['Cos\'è l\'Indice nella pagina di una squadra?', '"Della stagione" è l\'Indice Cloro calcolato solo con i tempi nuotati per quella squadra. "Di sempre" è la media degli indici delle stagioni da Categoria in cui l\'atleta ha nuotato almeno 3 gare diverse per quella squadra: conta quanto è stato forte, non per quanti anni. La stagione in corso entra appena alza la media, e a fine stagione entra comunque.'],
+  ['Cos\'è l\'Indice annata?', 'Confronta un singolo tempo con la media dei 10 migliori d\'Italia nati nello stesso anno, nella stessa gara e vasca: 100 vuol dire come loro, sopra 100 più veloce, sotto 100 più lento.'],
+  ['Cosa sono i punti World Aquatics?', 'Il punteggio internazionale del nuoto per un singolo tempo (gli ex "punti FINA"): 1000 è il livello del tempo base, vicino al record del mondo, e più il tempo è lento più i punti scendono. Cloro li calcola dai tempi con le tabelle di World Aquatics.'],
+  ['Gli indici sono ufficiali?', 'No. Indici, punti e classifiche sono calcoli automatici di Cloro: non sono ufficiali e non sono un giudizio sulla persona. Per iscrizioni e qualificazioni fanno fede solo i documenti ufficiali.'],
 ];
 
 const domande = () => `

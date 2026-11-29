@@ -19,7 +19,7 @@ import { comprimiFoto } from './viste-privacy.js';
 const SEZIONI = [
   ['panoramica', 'Panoramica'], ['consigli', 'Consigli'], ['annunci', 'Annunci'], ['limiti', 'Tempi limite'],
   ['categorie', 'Categorie'], ['richieste', 'Richieste'], ['segnali', 'Segnali'], ['inattivi', 'Inattivi'], ['nascosti', 'Atleti nascosti'], ['utenti', 'Utenti'],
-  ['indice', 'Indice nuovo'],
+  ['indice', 'Indice Cloro'],
 ];
 const NOME_TIPO = {
   idea: 'Idea', problema: 'Problema', altro: 'Altro', errore: 'Errore nei dati',
@@ -882,12 +882,12 @@ async function indice() {
       <li>
         <span class="pos">${r.completo ? `<b>${pos}</b>` : '<b>–</b>'}</span>
         <span class="chi"><b>${esc(r.n)}</b><small>${esc([r.y, r.sx, dettaglio].filter(Boolean).join(' · '))}${r.completo ? '' : '<br>Non ha le gare minime per entrare in classifica'}</small></span>
-        <span class="quanto"><b>${r.valore}</b><small>oggi ${r.vecchio ?? '–'}</small></span>
+        <span class="quanto"><b>${r.valore}</b>${r.vecchio !== undefined ? `<small>prima ${r.vecchio ?? '–'}</small>` : ''}</span>
       </li>`;
     }).join('')}</ol>`;
   };
   disegna(pagina('indice', !x ? '<p class="nota">L\'anteprima non c\'è ancora: la scrive il workflow "Indice Cloro".</p>' : `
-    <p class="intro">Anteprima del nuovo Indice Cloro, solo per te: non è ancora online. Per ogni squadra i primi 20 con il nuovo indice e, in fondo, qualcuno senza le gare minime. A destra, "oggi" è l'indice che l'app mostra adesso.${agg ? ` Calcolata ${esc(quando(agg))}.` : ''}</p>
+    <p class="intro">Anteprima dell'Indice Cloro sulle squadre del Lazio, solo per te: la rifà il workflow "Indice Cloro" quando ricalcola i riferimenti (a fine stagione). Per ogni squadra i primi 20 e, in fondo, qualcuno senza le gare minime.${(x.squadre ?? []).some((sq) => sq.stagione.righe.some((r) => r.vecchio !== undefined)) ? ' A destra, "prima" è l\'indice di prima del cambio.' : ''}${agg ? ` Calcolata ${esc(quando(agg))}.` : ''}</p>
     ${(x.squadre ?? []).map((sq) => `
       <section class="sezione">
         <div class="sezione-testa"><h2 class="sezione-titolo">${esc(sq.n)}</h2></div>

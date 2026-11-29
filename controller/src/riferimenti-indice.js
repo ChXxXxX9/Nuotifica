@@ -1,4 +1,4 @@
-// Riferimenti del nuovo Indice Cloro (versione approvata il 28/11/2026, `claude/cloro-indice-cloro.md`).
+// Riferimenti dell'Indice Cloro (versione approvata il 28/11/2026, `claude/cloro-indice-cloro.md`).
 // Si calcolano su GitHub una volta a stagione (workflow "Indice Cloro"): legge i dati di tutta Italia dal
 // Realtime Database (a/), calcola D, bonus età (R), Z, E e S e scrive per l'app:
 //   ic/rif          il documento con tutto quello che serve per la stagione in corso (circa 12 KB)
@@ -20,9 +20,7 @@ import { oggiRoma } from './tempi.js';
 import { chiaveSquadra } from './ricerca.js';
 import { caricaPrivato, eNascosto } from './nascosti.js';
 import { datiClassificaIndice, PRIMA_STAGIONE as PRIMA_NOTTE } from './graduatorie.js';
-import {
-  squadraDaStagioni, annidiNascita, indiciStagione, soloCategoria, riassuntoSquadra, leggiRiassuntoSquadra, indiciSquadraSempre,
-} from './dati-italia.js';
+import { squadraDaStagioni, indiciSquadraSempre } from './dati-italia.js';
 import {
   punteggiGare, indiceDaPunteggi, indiciSquadraStagione, bonusStagione,
 } from './indice-cloro.js';
@@ -1077,7 +1075,8 @@ const SQUADRE_ANTEPRIMA = 8;
 
 /**
  * Anteprima per l'admin (privato/anteprimaIndice): le squadre del Lazio con più atleti di Categoria nell'ultima
- * stagione conclusa, con l'indice nuovo della stagione e "di sempre" (codice dell'app) e quello di oggi accanto.
+ * stagione conclusa, con l'indice della stagione e "di sempre" (codice dell'app). Prima del cambio (29/11/2026)
+ * c'era accanto anche l'indice di prima, per confrontare.
  */
 export async function anteprimaSquadre({ rtdb, record, doc, adesso }) {
   const conta = new Map();
@@ -1099,16 +1098,13 @@ export async function anteprimaSquadre({ rtdb, record, doc, adesso }) {
         n, y: Number(y) || null, sx, da, a,
       }];
     }));
-    const anni = annidiNascita(sq.m);
     const nomeDi = (k) => membri.get(k)?.n ?? k;
     const st = String(ULTIMA_CONCLUSA);
     const tab = sq.stagioni[st]?.t ?? {};
-    const vecchiStagione = new Map(indiciStagione(soloCategoria(tab, st, anni), punti).map((v) => [v.k, v.valore]));
     const nuoviStagione = indiciSquadraStagione(tab, membri, st, doc.rif, bonusStagione(doc.rif, st, doc.bonus))
       .filter((v) => !eNascosto(v.k));
-    const vecchioSempre = new Map((leggiRiassuntoSquadra(riassuntoSquadra(grezzo, punti))?.ic ?? []).map((v) => [v.k, v.valore]));
     const nuoviSempre = indiciSquadraSempre(sq, indice, ULTIMA_CONCLUSA).filter((v) => !eNascosto(v.k));
-    const riga = (v, vecchio) => ({
+    const riga = (v) => ({
       n: nomeDi(v.k),
       y: membri.get(v.k)?.y ?? null,
       sx: v.sx,
@@ -1116,11 +1112,10 @@ export async function anteprimaSquadre({ rtdb, record, doc, adesso }) {
       completo: v.completo,
       ...(v.gare ? { gare: v.gare.join(' ') } : {}),
       ...(v.stagioni != null ? { stagioni: v.stagioni, inCorso: !!v.inCorso } : {}),
-      vecchio: vecchio.get(v.k) ?? null,
     });
-    const elenco = (voci, vecchio) => [
-      ...voci.filter((v) => v.completo).slice(0, RIGHE_ANTEPRIMA).map((v) => riga(v, vecchio)),
-      ...voci.filter((v) => !v.completo).slice(0, 3).map((v) => riga(v, vecchio)),
+    const elenco = (voci) => [
+      ...voci.filter((v) => v.completo).slice(0, RIGHE_ANTEPRIMA).map(riga),
+      ...voci.filter((v) => !v.completo).slice(0, 3).map(riga),
     ];
     squadre.push({
       n: sq.n,
@@ -1128,12 +1123,12 @@ export async function anteprimaSquadre({ rtdb, record, doc, adesso }) {
         st,
         atleti: nuoviStagione.length,
         senzaMinimo: nuoviStagione.filter((v) => !v.completo).length,
-        righe: elenco(nuoviStagione, vecchiStagione),
+        righe: elenco(nuoviStagione),
       },
       sempre: {
         atleti: nuoviSempre.length,
         senzaMinimo: nuoviSempre.filter((v) => !v.completo).length,
-        righe: elenco(nuoviSempre, vecchioSempre),
+        righe: elenco(nuoviSempre),
       },
     });
   }
@@ -1270,9 +1265,11 @@ async function principale() {
   for (const [s, B] of Object.entries(doc.bonus)) voci[`ic/b/s${s}`] = JSON.stringify(B);
   await rtdb.aggiorna(voci);
   await rtdb.scrivi('ic/v', doc.versione);
-  // Classifiche dell'Indice del Lazio (nuove, accanto a quelle di oggi finché l'app non cambia).
+  // Classifiche dell'Indice del Lazio di tutte le stagioni preparate di notte.
   const classifiche = classificheLazio(x.record, adesso);
   for (let i = 0; i < classifiche.length; i += 4) await db.scriviTanti(classifiche.slice(i, i + 4));
+  // Le classifiche dell'Indice di prima (classifiche/{stagione}-indice-{sesso}) non servono più: si tolgono.
+  for (let s = PRIMA_NOTTE; s <= IN_CORSO; s++) for (const sx of ['M', 'F']) await db.elimina(`classifiche/${s}-indice-${sx}`);
   // Anteprima delle squadre del Lazio, solo per l'admin.
   const anteprima = await anteprimaSquadre({
     rtdb, record: x.record, doc, adesso,

@@ -298,7 +298,7 @@ export function schedaRisultato({
       </div>`;
   }
   const cifre = [
-    r.pt ? `<div><b>${r.pt}</b><small>punti</small></div>` : '',
+    r.pt ? `<div><b>${r.pt}</b><small class="titolo-con-info">punti${tastoInfo('punti', 'Come funzionano i punti World Aquatics')}</small></div>` : '',
     r.p ? `<div><b>${r.p}°</b><small>${/finale/i.test(nomeBatt ?? '') ? 'in finale' : /serie/i.test(nomeBatt ?? '') ? 'nella serie' : 'in batteria'}</small></div>` : '',
     posTot ? `<div><b>${posTot}°</b><small>in classifica</small></div>` : '',
     r.t && dist ? `<div><b>${esc(velocita(dist, r.t).replace(' km/h', ''))}</b><small>km/h di media</small></div>` : '',

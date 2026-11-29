@@ -16,11 +16,12 @@ export const GARE = ['50SL', '100SL', '200SL', '400SL', '800SL', '1500SL', '50DO
 const PRIMA_STAGIONE = 1967; // le graduatorie federali partono dal 1967/68
 const PRIMA_NOTTE = 2018; // le classifiche del Lazio preparate di notte partono dal 2018/19
 
-/** Menu delle categorie, diviso per categoria: Ragazzi (tutti), R14, R1, R2; Juniores, J1, J2… */
-export function menuCategorie(sx, scelta) {
-  const gruppi = sx === 'F'
+/** Menu delle categorie, diviso per categoria: Ragazzi (tutti), R14, R1, R2; Juniores, J1, J2… (senza Esordienti per l'Indice). */
+export function menuCategorie(sx, scelta, { senzaEsordienti = false } = {}) {
+  const tutti = sx === 'F'
     ? [['Esordienti', ['EB', 'EA']], ['Ragazze', ['R', 'R1', 'R2']], ['Juniores', ['J', 'J1', 'J2']], ['Cadette e Seniores', ['C', 'S']]]
     : [['Esordienti', ['EB', 'EA']], ['Ragazzi', ['R', 'R14', 'R1', 'R2']], ['Juniores', ['J', 'J1', 'J2']], ['Cadetti e Seniores', ['C', 'S']]];
+  const gruppi = senzaEsordienti ? tutti.slice(1) : tutti;
   const nome = (c) => (['R', 'J'].includes(c) ? `${nomeCodice(c, sx)} (tutti gli anni)` : nomeCodice(c, sx));
   return `<option value="tutte" ${scelta === 'tutte' ? 'selected' : ''}>Assoluti</option>${gruppi.map(([g, cs]) => `
     <optgroup label="${esc(g)}">${cs.map((c) => `<option value="${c}" ${scelta === c ? 'selected' : ''}>${esc(nome(c))}</option>`).join('')}</optgroup>`).join('')}`;
@@ -52,15 +53,19 @@ export function leggiClassifica(id) {
 /**
  * Righe di una classifica: { k, n, y, s, valore, d, tp } (tp f = prima frazione di staffetta).
  * I passaggi (tp p, nelle classifiche preparate prima) non valgono da regolamento: si tolgono.
+ * Nella classifica dell'Indice "i" = meno di 3 gare diverse (incompleto): in fondo, senza posizione.
  */
 export function righeClassifica(doc) {
   return (doc?.righe ?? []).map((riga) => {
     const [k, n, y, s, valore, d, tp] = riga.split('|');
     return {
-      k, n, y: Number(y) || null, s, valore: Number(valore), d, tp,
+      k, n, y: Number(y) || null, s, valore: Number(valore), d, tp, incompleto: tp === 'i',
     };
   }).filter((r) => r.tp !== 'p' && !nascosto(r.k));
 }
+
+/** Al posto della posizione di chi, nelle classifiche dell'Indice, non ha 3 gare diverse (Appendice 6.5). */
+export const SENZA_MINIMO = 'Non ha le gare minime per entrare in classifica';
 
 /** Posizioni (a pari merito stessa posizione) e movimenti rispetto alla settimana scorsa. */
 export function conPosizioni(righe, doc, { indice = false, cat = 'tutte', sx, st } = {}) {
@@ -76,8 +81,16 @@ export function conPosizioni(righe, doc, { indice = false, cat = 'tutte', sx, st
   if (conBase && cat !== 'tutte') {
     basePos = Object.fromEntries(filtrate.filter((r) => base[r.k]).sort((a, b) => base[a.k] - base[b.k]).map((r, i) => [r.k, i + 1]));
   }
-  return filtrate.map((r, i) => {
-    if (r.valore !== ultimo) pos = i + 1;
+  let n = 0;
+  return filtrate.map((r) => {
+    // Indice: chi ha meno di 3 gare diverse è in fondo, senza posizione e senza movimenti.
+    if (r.incompleto) {
+      return {
+        ...r, pos: null, mov: null, picco: null, indice,
+      };
+    }
+    n++;
+    if (r.valore !== ultimo) pos = n;
     ultimo = r.valore;
     const prima = conBase ? basePos[r.k] : undefined;
     return {
@@ -107,6 +120,8 @@ export async function vistaClassifiche() {
     st: corrente, v: 25, sx: 'M', c: '100SL', cat: 'tutte', reg: LAZIO, tutti: false, ...(memoria('classifica-scelta') ?? {}), ...(stato.sceltaClassifica ?? {}),
   };
   if (scelta.c === 'indice' && scelta.reg !== LAZIO) scelta.c = '100SL';
+  // Nell'Indice non ci sono Esordienti.
+  if (scelta.c === 'indice' && ['EB', 'EA'].includes(scelta.cat)) scelta.cat = 'tutte';
   if (scelta.st !== 'tutte' && Number(scelta.st) > Number(corrente)) scelta.st = corrente;
   if (scelta.sx === 'F' && scelta.cat === 'R14') scelta.cat = 'R';
   const stagioni = [];
@@ -123,7 +138,7 @@ export async function vistaClassifiche() {
   });
   const notturna = () => scelta.reg === LAZIO && scelta.st !== 'tutte' && Number(scelta.st) >= PRIMA_NOTTE && !lazioSuRichiesta;
   const idDoc = () => {
-    if (scelta.c === 'indice') return `${scelta.st}-indice-${scelta.sx}`;
+    if (scelta.c === 'indice') return `${scelta.st}-indice3-${scelta.sx}`;
     if (notturna()) return `${scelta.st}-${scelta.v}-${scelta.c}-${scelta.sx}`;
     const r = richiesta();
     return `${r.st}-${r.v}-${r.c}-${r.sx}-${r.reg}-${r.cat}`;
@@ -149,8 +164,8 @@ export async function vistaClassifiche() {
     const voce = (r) => `
             <li class="${seguiti.has(r.k) ? 'seguito' : ''}">
               <a href="#/atleta/${encodeURIComponent(r.k)}">
-                <span class="pos"><b>${r.pos}</b>${badgeMovimento(r.mov)}</span>
-                <span class="chi"><b>${esc(r.n)}</b><small>${esc([r.y, r.s].filter(Boolean).join(' · '))}${r.picco && r.picco < r.pos ? ` · picco ${r.picco}°` : ''}</small></span>
+                ${r.incompleto ? '<span class="pos pos-senza" aria-hidden="true"></span>' : `<span class="pos"><b>${r.pos}</b>${badgeMovimento(r.mov)}</span>`}
+                <span class="chi"><b>${esc(r.n)}</b><small>${esc([r.y, r.s].filter(Boolean).join(' · '))}${r.picco && r.picco < r.pos ? ` · picco ${r.picco}°` : ''}</small>${r.incompleto ? `<small class="senza-minimo">${esc(SENZA_MINIMO)}</small>` : ''}</span>
                 <span class="quanto">${indice ? `<b>${r.valore}</b><small>${esc((r.d ?? '').split(',').filter(Boolean).map((c) => nomeGara(c, { breve: true })).join(' · '))}</small>`
     : `<b>${esc(tempo(r.valore))}</b><small>${esc([punti(r.valore, scelta.c, scelta.sx, scelta.v, r.d) ? `${punti(r.valore, scelta.c, scelta.sx, scelta.v, r.d)} pt` : '', r.d ? giorno(r.d) : '', etichettaTipo(r.tp)].filter(Boolean).join(' · '))}</small>`}</span>
               </a>
@@ -177,7 +192,7 @@ export async function vistaClassifiche() {
             </select>
           </label>
           <label class="campo-mini">Categoria
-            <select data-categoria>${menuCategorie(scelta.sx, scelta.cat)}</select>
+            <select data-categoria>${menuCategorie(scelta.sx, scelta.cat, { senzaEsordienti: indice })}</select>
           </label>
           ${indice ? '' : `<div class="segmenti" role="tablist" aria-label="Vasca">
             ${[25, 50].map((v) => `<button class="segmento" role="tab" data-v="${v}" aria-selected="${scelta.v === v}">${v} m</button>`).join('')}
@@ -192,7 +207,7 @@ export async function vistaClassifiche() {
           ${GARE.map((c) => `<button class="chip" data-c="${c}" aria-pressed="${scelta.c === c}">${esc(nomeGara(c, { breve: true }))}</button>`).join('')}
         </div>
 
-        <p class="nota" style="margin:2px 0 10px">${indice ? tastoInfo('indice-cloro', 'Come funziona l\'Indice Cloro') : ''}${esc(indice ? 'Indice Cloro: media pesata dei punti delle 3 gare migliori della stagione (atleti del Lazio).' : `Migliori tempi ${scelta.st === 'tutte' ? 'di sempre (tutte le stagioni)' : `della stagione ${nomeStagione(scelta.st)}`}${scelta.cat !== 'tutte' ? ` · ${nomeCodice(scelta.cat, scelta.sx)}` : ''}${scelta.reg === 'it' ? ' in Italia' : ` degli atleti ${scelta.reg === LAZIO ? 'del Lazio' : `della regione ${dove}`}`}, vasca da ${scelta.v} m${doc?.parziale ? ` (i primi ${righeClassifica(doc).length})` : ''}.`)}${doc?.agg ? ` Aggiornata ${esc(quando(doc.agg?.toDate ? doc.agg.toDate() : new Date(doc.agg)))}.` : ''}</p>
+        <p class="nota" style="margin:2px 0 10px">${indice ? tastoInfo('indice-cloro', 'Come funziona l\'Indice Cloro') : ''}${esc(indice ? 'Indice Cloro della stagione, atleti di Categoria del Lazio: hanno una posizione quelli con almeno 3 gare diverse. Tiene conto dell\'età.' : `Migliori tempi ${scelta.st === 'tutte' ? 'di sempre (tutte le stagioni)' : `della stagione ${nomeStagione(scelta.st)}`}${scelta.cat !== 'tutte' ? ` · ${nomeCodice(scelta.cat, scelta.sx)}` : ''}${scelta.reg === 'it' ? ' in Italia' : ` degli atleti ${scelta.reg === LAZIO ? 'del Lazio' : `della regione ${dove}`}`}, vasca da ${scelta.v} m${doc?.parziale ? ` (i primi ${righeClassifica(doc).length})` : ''}.`)}${doc?.agg ? ` Aggiornata ${esc(quando(doc.agg?.toDate ? doc.agg.toDate() : new Date(doc.agg)))}.` : ''}</p>
         ${inPreparazione && !lunga ? `<p class="avviso-preparazione">${doc && !doc.errore ? 'Aggiornamento in corso: tra qualche minuto vedi i tempi nuovi.' : `Sto preparando la classifica ${scelta.reg === 'it' ? 'nazionale' : `della regione ${esc(dove)}`} (tutti gli atleti): di solito è pronta in un minuto o due, puoi restare qui.`}</p>` : ''}
 
         ${caricando ? '<p class="caricamento">Carico la classifica…</p>' : errore ? `<p class="errore">${esc(errore)}</p>`
@@ -231,7 +246,9 @@ export async function vistaClassifiche() {
       el.querySelectorAll('[data-sx]').forEach((b) => b.addEventListener('click', () => cambia({
         sx: b.dataset.sx, ...(b.dataset.sx === 'F' && scelta.cat === 'R14' ? { cat: 'R' } : {}),
       })));
-      el.querySelectorAll('[data-c]').forEach((b) => b.addEventListener('click', () => cambia({ c: b.dataset.c })));
+      el.querySelectorAll('[data-c]').forEach((b) => b.addEventListener('click', () => cambia({
+        c: b.dataset.c, ...(b.dataset.c === 'indice' && ['EB', 'EA'].includes(scelta.cat) ? { cat: 'tutte' } : {}),
+      })));
       el.querySelector('[data-categoria]').addEventListener('change', (e) => {
         const cat = e.target.value;
         // Italia "di sempre": ogni categoria è una classifica a sé (i primi 5000 di sempre non bastano per i più piccoli).
@@ -611,7 +628,7 @@ export async function vistaQuantoVale() {
       }).filter(Boolean);
       box.innerHTML = `
         <div class="cifre" style="margin-top:14px">
-          <div class="cifra"><b>${pt ?? '–'}</b><small>Punti World Aquatics</small></div>
+          <div class="cifra"><b>${pt ?? '–'}</b><small class="titolo-con-info">Punti World Aquatics${tastoInfo('punti', 'Come funzionano i punti World Aquatics')}</small></div>
           <div class="cifra"><b>${classifica ? `${davanti + 1}°` : '–'}</b><small>${classifica ? `su ${righe.length + 1} nel Lazio` : 'Graduatoria in arrivo'}</small></div>
           ${cat ? `<div class="cifra"><b>${classifica ? `${davantiCat + 1}°` : '–'}</b><small>${esc(nomeCodice(cat, scelta.sx))} Lazio</small></div>` : ''}
           <div class="cifra"><b>${italia ? (fuoriIt ? `>${righeIt.length}°` : `${davantiIt + 1}°`) : '…'}</b><small>${italia ? 'in Italia' : 'Italia in preparazione'}</small></div>

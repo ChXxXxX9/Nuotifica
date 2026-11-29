@@ -11,9 +11,7 @@
 //   ann/s{stagione}          Indice annata: { "vasca|gara|sesso|anno": "media dei 10 migliori|quanti" }
 //   c/{nome}~{chiave}        "chiave|nome|anno|società|regione"
 //   sqs/{squadra}/s{stagione} { n, reg, m: "chiave|nome|anno|sesso~…", t: { "vasca|gara|sesso": "chiave|tempo|data[|tipo]~…" } }
-// Questo file è usato sia dall'app sia dal controllore: dipende solo da categorie.js e indice-cloro.js
-// (anche loro in tutte e due).
-import { categoria } from './categorie.js';
+// Questo file è usato sia dall'app sia dal controllore: dipende solo da indice-cloro.js (anche lui in tutte e due).
 import {
   indiciSquadraStagione, indiceSquadraSempre, bonusStagione, ordinaClassifica,
 } from './indice-cloro.js';
@@ -188,6 +186,8 @@ export function puntiSquadra(tabelle, punti) {
   return [...totali.values()].sort((a, b) => b.pt - a.pt);
 }
 
+// Versione del riassunto: 2 = indice di sempre con i soli tempi da Categoria; 3 = senza passaggi; con ic3 il nuovo
+// Indice Cloro (dal 29/11/2026 l'indice di prima, ic, non c'è più).
 export const VERSIONE_RIASSUNTO = 3;
 
 /**
@@ -230,24 +230,18 @@ const rigaIc3 = (x) => [x.k, x.sx, x.valore, x.stagioni, ...(!x.completo ? ['i']
 
 /**
  * Il riassunto di una squadra da tutte le sue stagioni (lo prepara il controllore, l'app legge solo questo).
- * Con `indice` ({ rif, bonus, conclusa }, i riferimenti del nuovo Indice Cloro) c'è anche ic3, l'indice di sempre nuovo.
+ * Con `indice` ({ rif, bonus, conclusa }, i riferimenti del nuovo Indice Cloro) c'è ic3, l'Indice Cloro di sempre.
  */
-export function riassuntoSquadra(doc, punti, indice = null) {
+export function riassuntoSquadra(doc, indice = null) {
   const sq = squadraDaStagioni(doc);
   if (!sq) return null;
-  // Indice Cloro di sempre: con i migliori punti di ogni specialità di tutti gli anni passati in squadra,
-  // contando solo le stagioni da Categoria (le gare da Esordienti non entrano).
-  const anni = annidiNascita(sq.m);
-  const ic = indiciStagione(unisciTabelle(Object.entries(sq.stagioni).map(([st, x]) => soloCategoria(x.t, st, anni))), punti);
   return {
-    // Versione del riassunto: 2 = Indice Cloro di sempre con i soli tempi da Categoria; 3 = senza passaggi.
     v: VERSIONE_RIASSUNTO,
     n: pulisci(sq.n),
     reg: sq.reg ?? '',
     st: sq.st.join(','),
     m: sq.m.join('~'),
     t: Object.fromEntries(Object.entries(sq.t).map(([kt, righe]) => [kt, righe.join('~')])),
-    ic: ic.map((x) => [x.k, x.sx, x.valore, '', x.gare.join(',')].join('|')).join('~'),
     ...(indice?.rif ? { ic3: indiciSquadraSempre(sq, indice, indice.conclusa).map(rigaIc3).join('~') } : {}),
   };
 }
@@ -263,12 +257,6 @@ export function leggiRiassuntoSquadra(x) {
     st: String(x.st).split(',').filter(Boolean),
     m: elenco(x.m),
     t: Object.fromEntries(Object.entries(x.t ?? {}).map(([kt, righe]) => [kt, elenco(righe).filter((r) => !r.endsWith('|p'))])),
-    ic: x.ic === undefined ? null : elenco(x.ic).map((riga) => {
-      const [k, sx, valore, st, gare] = riga.split('|');
-      return {
-        k, sx, valore: Number(valore), st, gare: String(gare ?? '').split(',').filter(Boolean),
-      };
-    }),
     ic3: x.ic3 === undefined ? null : elenco(x.ic3).map((riga) => {
       const [k, sx, valore, stagioni, segno] = riga.split('|');
       return {
@@ -285,64 +273,4 @@ export function leggiStagioneSquadra(d) {
     m: String(d.m ?? '').split('~').filter(Boolean),
     t: Object.fromEntries(Object.entries(d.t ?? {}).map(([kt, testo]) => [kt, String(testo).split('~').filter((r) => r && !r.endsWith('|p'))])),
   };
-}
-
-const PESI_INDICE = [0.5, 0.3, 0.2];
-
-/**
- * Indice Cloro di un atleta in una stagione: media pesata 50/30/20 dei punti delle sue 3 specialità
- * migliori (per ogni specialità il punteggio più alto fra le due vasche). `punteggi`: [{ c, pt }].
- */
-export function indiceDaPunti(punteggi = []) {
-  const perGara = new Map();
-  for (const x of punteggi) if (x.pt && (!perGara.has(x.c) || x.pt > perGara.get(x.c).pt)) perGara.set(x.c, x);
-  const migliori = [...perGara.values()].sort((a, b) => b.pt - a.pt).slice(0, 3);
-  if (!migliori.length) return null;
-  const pesi = PESI_INDICE.slice(0, migliori.length);
-  const totale = pesi.reduce((a, b) => a + b, 0);
-  return { valore: Math.round(migliori.reduce((t, x, i) => t + x.pt * pesi[i], 0) / totale), gare: migliori.map((x) => x.c) };
-}
-
-/** Categoria (Ragazzi, Juniores, Cadetti, Seniores) e non Esordienti, in quella stagione. */
-export function eCategoria(anno, sesso, st) {
-  const c = categoria(Number(anno) || null, sesso, st);
-  return !!c && !c.startsWith('Esordienti');
-}
-
-/** Anno di nascita di ogni componente, dalle righe "chiave|nome|anno|…". */
-export const annidiNascita = (righe = []) => new Map(righe.map((r) => {
-  const [k, , y] = String(r).split('|');
-  return [k, y];
-}));
-
-/** Le tabelle di una stagione con i soli tempi fatti da Categoria. `anni`: chiave -> anno di nascita. */
-export function soloCategoria(tabelle, st, anni) {
-  return Object.fromEntries(Object.entries(tabelle ?? {}).map(([kt, righe]) => {
-    const sx = kt.split('|')[2];
-    return [kt, righe.filter((r) => eCategoria(anni.get(String(r).split('|')[0]), sx, st))];
-  }));
-}
-
-/** Le tabelle di più stagioni messe insieme (le righe di tutte le stagioni, gara per gara). */
-export function unisciTabelle(elenco) {
-  const tutte = {};
-  for (const t of elenco) for (const [kt, righe] of Object.entries(t ?? {})) (tutte[kt] ??= []).push(...righe);
-  return tutte;
-}
-
-/** Indice Cloro di tutti gli atleti di una stagione di una squadra (o di più stagioni unite). `tabelle`: { "vasca|gara|sesso": ["chiave|tempo|data", …] }. */
-export function indiciStagione(tabelle, punti) {
-  const perAtleta = new Map();
-  for (const [kt, righe] of Object.entries(tabelle ?? {})) {
-    const [v, c, sx] = kt.split('|');
-    for (const riga of righe) {
-      const [k, tempo, d] = riga.split('|');
-      const pt = punti(Number(tempo), c, sx, Number(v), d);
-      if (!pt) continue;
-      if (!perAtleta.has(k)) perAtleta.set(k, { sx, punteggi: [] });
-      perAtleta.get(k).punteggi.push({ c, pt });
-    }
-  }
-  return [...perAtleta].map(([k, x]) => ({ k, sx: x.sx, ...indiceDaPunti(x.punteggi) }))
-    .filter((x) => x.valore).sort((a, b) => b.valore - a.valore);
 }

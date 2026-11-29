@@ -1589,15 +1589,32 @@ label.bottone { cursor: pointer; }
 .tasto-info svg { width: 19px; height: 19px; }
 .tasto-info:hover, .tasto-info:focus-visible { color: var(--cloro-testo); }
 .titolo-con-info { display: inline-flex; align-items: center; gap: 2px; }
-dialog.foglio-info { border: 0; padding: 0; margin: auto auto 0; width: 100%; max-width: 560px; max-height: 88vh; background: var(--piastrella);
-  color: var(--testo); border-radius: var(--r-l) var(--r-l) 0 0; box-shadow: var(--ombra); }
+/* Foglio del tasto "i": titolo fermo, testo che scorre (solo lui, senza trascinare la pagina dietro), "Ho capito" sempre in vista.
+   L'altezza segue lo schermo visibile (dvh), anche su iPhone con le barre del browser. */
+dialog.foglio-info { border: 0; padding: 0; margin: auto auto 0; width: 100%; max-width: 560px; max-height: 88vh; max-height: 88dvh;
+  background: var(--piastrella); color: var(--testo); border-radius: var(--r-l) var(--r-l) 0 0; box-shadow: var(--ombra); overflow: hidden; }
+dialog.foglio-info[open] { display: flex; flex-direction: column; }
 dialog.foglio-info::backdrop { background: rgba(0, 0, 0, 0.55); }
-.foglio-info-corpo { padding: 22px 18px calc(18px + var(--sotto)); overflow-y: auto; max-height: 88vh; box-sizing: border-box; }
-.foglio-info-corpo h2 { font-family: var(--titoli); font-size: 22px; margin: 0 0 12px; }
-.foglio-info-corpo p { font-size: 15px; line-height: 1.55; color: var(--tenue-2); margin: 0 0 12px; }
+.foglio-info-testa { flex: none; padding: 20px 18px 10px; border-bottom: 1px solid var(--linea); }
+.foglio-info-testa h2 { font-family: var(--titoli); font-size: 22px; margin: 0; }
+.foglio-info-corpo { flex: 1 1 auto; min-height: 0; padding: 14px 18px 6px; overflow-y: auto; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch; touch-action: pan-y; outline: none; }
+.foglio-info-corpo p, .foglio-info-corpo li { font-size: 15px; line-height: 1.55; color: var(--tenue-2); }
+.foglio-info-corpo p { margin: 0 0 12px; }
+.foglio-info-corpo ul { margin: 0 0 12px; padding-left: 20px; }
+.foglio-info-corpo li { margin: 0 0 6px; }
 .foglio-info-corpo strong { color: var(--testo); }
 .foglio-info-corpo .esempio { background: var(--fondo); border: 1px solid var(--linea); border-radius: var(--r-s); padding: 10px 12px; }
-.foglio-info-corpo .bottone { margin-top: 6px; width: 100%; }
+.foglio-info-corpo .link-info { all: unset; color: var(--cloro-testo); text-decoration: underline; cursor: pointer; }
+.foglio-info-piede { flex: none; padding: 10px 18px calc(14px + var(--sotto)); border-top: 1px solid var(--linea); }
+.foglio-info-piede .bottone { width: 100%; }
+.foglio-info-piede.due { display: flex; gap: 10px; }
+.foglio-info-piede.due .bottone { flex: 1 1 0; width: auto; }
+/* Classifiche dell'Indice: chi non ha le gare minime è in fondo, senza posizione. */
+.pos-senza { min-height: 1px; }
+.classifica .chi small.senza-minimo, .chi .senza-minimo { display: block; color: var(--tenue); font-size: 12px; margin-top: 2px; white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.35; }
+/* Scheda di un Esordiente, sotto l'Indice Cloro. */
+.nota-esordienti { margin: 8px 0 0; text-align: center; }
 
 /* "Per te": atleta seguito con la scheda tolta su richiesta. */
 .seguito-tolto { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 14px; color: var(--tenue); font-size: 14px; }

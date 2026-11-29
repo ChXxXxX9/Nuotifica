@@ -3,16 +3,17 @@
 import {
   stato, api, esc, barraTop, tabBar, disegna, caricamento, paginaErrore, conCache, giaInCache, percorso, memoria, avviso, eNascosto, ICONE,
 } from './nucleo.js';
-import { punti } from './punti.js';
 import {
   tempo, nomeGara, ordineGara, giorno, iniziali, categoria, gruppoCategoria, stagioneDi, etichettaTipo,
 } from './formato.js';
 import { menuClassifiche, REGIONI } from './viste-classifiche.js';
 import {
-  squadraDaStagioni, leggiRiassuntoSquadra, leggiStagioneSquadra as stagioneDaItalia, indiciStagione, unisciTabelle, soloCategoria,
-  VERSIONE_RIASSUNTO,
+  squadraDaStagioni, leggiRiassuntoSquadra, leggiStagioneSquadra as stagioneDaItalia, VERSIONE_RIASSUNTO,
 } from './dati-italia.js';
 import { tastoInfo } from './spiegazioni.js';
+import { indiciSquadraStagione } from './indice-cloro.js';
+import { riferimentiIndice, bonusIndice } from './indice-uso.js';
+import { SENZA_MINIMO } from './viste-classifiche.js';
 
 const nascosto = (k) => eNascosto(k);
 const normalizza = (t = '') => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -176,20 +177,20 @@ export async function vistaSquadra(id) {
     v: scelta.v, sx: scelta.sx, gruppo: scelta.gruppo, rsx: scelta.rsx,
   });
 
-  // Classifica atleti per Indice Cloro: di una stagione, o di sempre (migliori tempi di tutti gli anni in squadra).
-  // Solo tempi fatti da Categoria: le gare da Esordienti (più lunghe, più punti da piccoli) non contano.
-  const anni = new Map(membri.map((x) => [x.k, x.y]));
+  // Classifica atleti per Indice Cloro, solo atleti di Categoria e solo tempi nuotati per la squadra: della stagione
+  // (calcolata qui dalle tabelle della stagione) o di sempre (ic3 nel riassunto: media delle stagioni piene).
+  // In fondo, senza posizione, chi non ha le gare minime.
+  const info = new Map(membri.map((x) => [x.k, { y: Number(x.y) || null, sx: x.sx }]));
+  const rif = await riferimentiIndice().catch(() => null);
+  if (!qui()) return;
+  let bonusScelta = null;
   const cacheRoster = new Map();
   const classificaAtleti = () => {
     const chiave = `${scelta.st}|${scelta.rsx}`;
     if (cacheRoster.has(chiave)) return cacheRoster.get(chiave);
     let elenco = null;
-    if (scelta.st === 'sempre') {
-      if (sq.ic) elenco = sq.ic;
-      else if (sq.stagioni) elenco = indiciStagione(unisciTabelle(Object.entries(sq.stagioni).map(([st, x]) => soloCategoria(x.t, st, anni))), punti);
-    } else if (tabelleStagione) {
-      elenco = indiciStagione(soloCategoria(tabelleStagione, scelta.st, anni), punti);
-    }
+    if (scelta.st === 'sempre') elenco = sq.ic3 ?? null;
+    else if (tabelleStagione && rif) elenco = bonusScelta ? indiciSquadraStagione(tabelleStagione, info, scelta.st, rif, bonusScelta) : [];
     if (!elenco) return null;
     elenco = elenco.filter((x) => !nascosto(x.k) && (scelta.rsx === 'tutti' || x.sx === scelta.rsx));
     cacheRoster.set(chiave, elenco);
@@ -303,21 +304,27 @@ export async function vistaSquadra(id) {
         </section>
 
         <section class="sezione">
-          <div class="sezione-testa"><h2 class="sezione-titolo titolo-con-info">Classifica atleti ${tastoInfo('indice-cloro', 'Come funziona l\'Indice Cloro')}</h2><span class="nota">${scelta.st === 'sempre' ? 'di sempre' : esc(nomeStagione(scelta.st))}</span></div>
-          <p class="nota" style="margin:-4px 0 10px">Per Indice Cloro${scelta.st === 'sempre' ? ' di sempre: i migliori tempi di ogni specialità di tutti gli anni passati in questa squadra' : ' della stagione, con i tempi nuotati per questa squadra'}. Contano solo i tempi fatti da Categoria (da Ragazzi in su): le gare da Esordienti non entrano.</p>
+          <div class="sezione-testa"><h2 class="sezione-titolo titolo-con-info">Classifica atleti ${tastoInfo('indice-squadra', 'Come funziona l\'indice nella squadra')}</h2><span class="nota">${scelta.st === 'sempre' ? 'di sempre' : esc(nomeStagione(scelta.st))}</span></div>
+          <p class="nota" style="margin:-4px 0 10px">${scelta.st === 'sempre'
+    ? 'Indice di sempre: la media delle stagioni da Categoria con almeno 3 gare diverse per questa squadra. La stagione in corso entra appena alza la media.'
+    : 'Indice Cloro della stagione, con i soli tempi nuotati per questa squadra. Entrano gli atleti di Categoria (dai Ragazzi in su).'}</p>
           <div class="segmenti" role="tablist" aria-label="Chi">
             ${[['tutti', 'Tutti'], ['M', 'Maschi'], ['F', 'Femmine']].map(([v, nome]) => `<button class="segmento" role="tab" data-rsx="${v}" aria-selected="${scelta.rsx === v}">${nome}</button>`).join('')}
           </div>
-          ${!sq.italia ? '<p class="nota">La classifica arriva appena la squadra è caricata con tutte le sue stagioni.</p>' : (() => {
+          ${!sq.italia || (scelta.st === 'sempre' && !sq.ic3) || !rif ? '<p class="nota">La classifica arriva appena la squadra è caricata con tutte le sue stagioni.</p>' : (() => {
     const elenco = classificaAtleti();
     if (!elenco) return '<p class="caricamento">Carico la stagione…</p>';
     if (!elenco.length) return '<p class="nota">Nessun atleta qui.</p>';
-    return `<ol class="classifica" style="margin-top:10px">${elenco.slice(0, scelta.rTutti ? Infinity : 30).map((x, i) => `
+    let pos = 0;
+    return `<ol class="classifica" style="margin-top:10px">${elenco.slice(0, scelta.rTutti ? Infinity : 30).map((x) => {
+      if (x.completo) pos++;
+      return `
               <li><a href="#/atleta/${encodeURIComponent(x.k)}">
-                <span class="pos"><b>${i + 1}</b></span>
-                <span class="chi"><b>${esc(nomeAtleta(x.k))}</b><small>${esc([perChiave.get(x.k)?.y, scelta.rsx === 'tutti' ? x.sx : '', (x.gare ?? []).map((c) => nomeGara(c, { breve: true })).join(', '), scelta.st === 'sempre' ? periodoInSquadra(perChiave.get(x.k)) : ''].filter(Boolean).join(' · '))}</small></span>
-                <span class="quanto"><b>${x.valore}</b><small>indice</small></span>
-              </a></li>`).join('')}</ol>
+                ${x.completo ? `<span class="pos"><b>${pos}</b></span>` : '<span class="pos pos-senza" aria-hidden="true"></span>'}
+                <span class="chi"><b>${esc(nomeAtleta(x.k))}</b><small>${esc([perChiave.get(x.k)?.y, scelta.rsx === 'tutti' ? x.sx : '', (x.gare ?? []).map((c) => nomeGara(c, { breve: true })).join(', '), scelta.st === 'sempre' ? periodoInSquadra(perChiave.get(x.k)) : ''].filter(Boolean).join(' · '))}</small>${x.completo ? '' : `<small class="senza-minimo">${esc(SENZA_MINIMO)}</small>`}</span>
+                <span class="quanto"><b>${x.valore}</b><small>${x.inCorso ? 'stagione in corso' : 'indice'}</small></span>
+              </a></li>`;
+    }).join('')}</ol>
             ${!scelta.rTutti && elenco.length > 30 ? `<button class="bottone bottone-secondario" data-roster-tutti style="margin-top:10px">Mostra tutti (${elenco.length})</button>` : ''}`;
   })()}
         </section>
@@ -351,13 +358,15 @@ export async function vistaSquadra(id) {
         scelta.aperta = null;
         scelta.rTutti = false;
         tabelleStagione = null;
+        bonusScelta = null;
         ridisegna(true);
         if (scelta.st === 'sempre') return;
         const st = scelta.st;
         try {
-          const dati = await leggiStagione(id, st);
+          const [dati, bonus] = await Promise.all([leggiStagione(id, st), bonusIndice(rif, st).catch(() => null)]);
           if (!qui() || scelta.st !== st) return;
           tabelleStagione = dati?.t ?? {};
+          bonusScelta = bonus;
         } catch {
           tabelleStagione = {};
         }

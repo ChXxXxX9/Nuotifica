@@ -124,9 +124,8 @@ test('start list: si trova l\'atleta (anche con il cognome prima) e non l\'omoni
   assert.equal(trovaAtleta(pagine, { n: 'Marco Ross', y: 2008 }), null);
 });
 
-test('classifiche: posizioni, movimenti della settimana e Indice Cloro', async () => {
-  const { scriviClassifiche, indiceCloro } = await import('../src/graduatorie.js');
-  assert.deepEqual(indiceCloro([{ c: '100SL', pt: 600 }, { c: '100SL', pt: 640 }, { c: '200SL', pt: 500 }]), { valore: 588, gare: ['100SL', '200SL'] });
+test('classifiche: posizioni e movimenti della settimana (l\'Indice Cloro solo con i riferimenti)', async () => {
+  const { scriviClassifiche } = await import('../src/graduatorie.js');
   const docs = new Map();
   const db = {
     async leggiTanti(ps) { return new Map(ps.map((p) => [p, docs.get(p) ?? null])); },
@@ -145,7 +144,9 @@ test('classifiche: posizioni, movimenti della settimana e Indice Cloro', async (
   assert.deepEqual(doc.righe.map((r) => r.split('|')[0]), ['c', 'b', 'a']);
   assert.deepEqual(doc.b, { a: 1, b: 2 });
   assert.deepEqual(doc.p, { a: 1, b: 2, c: 1 });
-  assert.ok(docs.get('classifiche/2026-indice-M').righe[0].startsWith('c|'));
+  // Senza riferimenti del nuovo Indice Cloro niente classifica dell'Indice (e quella di prima non c'è più).
+  assert.equal(docs.get('classifiche/2026-indice3-M'), undefined);
+  assert.equal(docs.get('classifiche/2026-indice-M'), undefined);
 });
 
 test('lavori dell\'admin: rileggere una gara e una stagione', async () => {
@@ -453,30 +454,17 @@ test('squadre seguite: notifica con i personali e le staffette, senza chi si seg
 
 test('riassunto di una squadra: componenti, migliori di sempre e punti fatti con la squadra', async () => {
   const { riassuntoSquadra, leggiRiassuntoSquadra } = await import('../src/dati-italia.js');
-  const { punti } = await import('../src/punti.js');
   const doc = {
     s2024: { n: 'Nuoto Prova', reg: '12', m: 'a|Anna Rossi|2010|F~b|Luca Neri|2009|M', t: { '25|100SL|F': 'a|62000|2025-01-10', '25|100SL|M': 'b|55000|2025-02-01' } },
     s2025: { n: 'Nuoto Prova', reg: '12', m: 'a|Anna Rossi|2010|F', t: { '25|100SL|F': 'a|60000|2026-01-10', '50|50SL|F': 'a|28000|2026-06-10' } },
   };
-  const r = leggiRiassuntoSquadra(riassuntoSquadra(doc, punti));
+  const r = leggiRiassuntoSquadra(riassuntoSquadra(doc));
   assert.deepEqual(r.st, ['2025', '2024']);
   assert.deepEqual(r.m.sort(), ['a|Anna Rossi|2010|F|2024|2025', 'b|Luca Neri|2009|M|2024|2024']);
   assert.deepEqual(r.t['25|100SL|F'], ['a|60000|2026-01-10|2025']);
-  // Indice Cloro di sempre: i migliori punti di ogni specialità di tutti gli anni in squadra.
-  const { indiceDaPunti } = await import('../src/dati-italia.js');
-  const anna = r.ic.find((x) => x.k === 'a');
-  const attesa = indiceDaPunti([
-    { c: '100SL', pt: punti(62000, '100SL', 'F', 25, '2025-01-10') },
-    { c: '100SL', pt: punti(60000, '100SL', 'F', 25, '2026-01-10') },
-    { c: '50SL', pt: punti(28000, '50SL', 'F', 50, '2026-06-10') },
-  ]);
-  assert.equal(anna.valore, attesa.valore);
-  assert.deepEqual(anna.gare.sort(), ['100SL', '50SL']);
-  assert.ok(r.ic.find((x) => x.k === 'b'));
-  // Stessa formula dell'Indice Cloro delle classifiche.
-  const { indiceCloro } = await import('../src/graduatorie.js');
-  const prova = [{ c: '100SL', pt: 600 }, { c: '100SL', pt: 640 }, { c: '200SL', pt: 500 }, { c: '50DO', pt: 550 }];
-  assert.deepEqual(indiceDaPunti(prova), indiceCloro(prova));
+  // L'indice di sempre di prima (migliori punti di ogni specialità) non c'è più; quello nuovo (ic3) solo con i riferimenti.
+  assert.equal(r.ic, undefined);
+  assert.equal(r.ic3, null);
 });
 
 test('tempi validi: individuali e prime frazioni di staffetta; i passaggi no (regolamento)', async () => {
@@ -570,28 +558,14 @@ test('prime frazioni di staffetta: tipo e staffetta di origine si salvano e si r
   assert.deepEqual(leggiStagioneSquadra({ m: '', t: { '25|100SL|M': 'a|57680|2026-01-04|p~b|58000|2026-01-05' } }).t['25|100SL|M'], ['b|58000|2026-01-05']);
 });
 
-test('classifica atleti di squadra: solo i tempi fatti da Categoria', async () => {
-  const { riassuntoSquadra, leggiRiassuntoSquadra, eCategoria } = await import('../src/dati-italia.js');
-  const { punti } = await import('../src/punti.js');
-  // Maschi 2025/26: Esordienti A a 12-13 anni, Ragazzi da 14.
-  assert.ok(!eCategoria(2013, 'M', 2025));
-  assert.ok(eCategoria(2011, 'M', 2025));
-  assert.ok(!eCategoria('', 'M', 2025));
+test('migliori per gara di una squadra: tutti, anche gli Esordienti', async () => {
+  const { riassuntoSquadra, leggiRiassuntoSquadra } = await import('../src/dati-italia.js');
   const doc = {
-    // Marco (2013): nel 2024/25 Esordiente A (12 anni), nel 2025/26 ancora Esordiente A (13, regole nuove): mai Categoria.
-    s2024: {
-      n: 'Nuoto Prova', reg: '12', m: 'm|Marco Blu|2013|M~l|Luca Neri|2010|M', t: { '25|400SL|M': 'm|250000|2025-03-01~l|260000|2025-03-01', '25|100SL|M': 'l|58000|2025-03-02' },
-    },
     s2025: {
-      n: 'Nuoto Prova', reg: '12', m: 'm|Marco Blu|2013|M~l|Luca Neri|2010|M', t: { '25|100SL|M': 'l|57000|2026-01-10~m|65000|2026-01-10' },
+      n: 'Nuoto Prova', reg: '12', m: 'm|Marco Blu|2013|M~l|Luca Neri|2010|M', t: { '25|400SL|M': 'm|250000|2025-03-01~l|260000|2025-03-01' },
     },
   };
-  const r = leggiRiassuntoSquadra(riassuntoSquadra(doc, punti));
-  assert.equal(r.ic.find((x) => x.k === 'm'), undefined);
-  const luca = r.ic.find((x) => x.k === 'l');
-  // Luca (2010): 2024/25 a 15 anni Juniores (regole fino al 2024/25), 2025/26 a 16 anni Ragazzi: tutto conta.
-  assert.deepEqual(luca.gare.sort(), ['100SL', '400SL']);
-  // I migliori per gara restano di tutti (lì c'è il filtro Categoria / Esordienti).
+  const r = leggiRiassuntoSquadra(riassuntoSquadra(doc));
   assert.ok(r.t['25|400SL|M'].some((x) => x.startsWith('m|')));
 });
 

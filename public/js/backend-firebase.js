@@ -385,7 +385,11 @@ export async function creaBackendFirebase(config) {
     leggiSquadraItalia: (id) => avvolgi(() => leggiRtdb(`sqs/${id}`)),
 
     /** Riassunto di una squadra (leggero): componenti, migliori di sempre, punti di sempre. */
-    leggiRiassuntoSquadra: (id) => avvolgi(() => leggiRtdb(`sqx/${id}`, {}, { veloce: true })),
+    leggiRiassuntoSquadra: (id) => avvolgi(async () => {
+      const x = await leggiRtdb(`sqx/${id}`, {}, { veloce: true });
+      // Copia sul telefono di prima del nuovo Indice Cloro (senza ic3): si prende subito quella della rete.
+      return x && x.ic3 === undefined ? (await leggiRtdb(`sqx/${id}`).catch(() => null)) ?? x : x;
+    }),
 
     /** Una sola stagione di una squadra. */
     leggiStagioneSquadraItalia: (id, st) => avvolgi(() => leggiRtdb(`sqs/${id}/s${st}`, {}, { veloce: true })),
@@ -410,6 +414,62 @@ export async function creaBackendFirebase(config) {
 
     /** Indice annata: medie dei 10 migliori d'Italia per anno di nascita in una stagione. */
     leggiAnnate: (st) => avvolgi(() => leggiRtdb(`ann/s${st}`)),
+
+    /**
+     * Riferimenti del nuovo Indice Cloro (ic/rif, circa 9 KB, solo numeri). Sul telefono c'è una copia: si
+     * controlla la versione (ic/v, pochi byte) al massimo una volta al giorno e si riscarica solo se è cambiata.
+     */
+    leggiRiferimentiIndice: () => avvolgi(async () => {
+      const oggi = new Date().toISOString().slice(0, 10);
+      let copia = null;
+      try {
+        copia = JSON.parse(localStorage.getItem('nuotifica.indice-rif') ?? 'null');
+      } catch { /* niente copia */ }
+      const salva = (x) => {
+        try {
+          localStorage.setItem('nuotifica.indice-rif', JSON.stringify(x));
+        } catch { /* archiviazione piena o non disponibile */ }
+      };
+      if (copia?.doc && copia.controllato === oggi) return copia.doc;
+      try {
+        const v = await leggiRtdb('ic/v');
+        if (copia?.doc && v && v === copia.v) {
+          salva({ ...copia, controllato: oggi });
+          return copia.doc;
+        }
+        const testo = await leggiRtdb('ic/rif');
+        const doc = typeof testo === 'string' ? JSON.parse(testo) : testo;
+        if (doc?.G) {
+          salva({ v, doc, controllato: oggi });
+          return doc;
+        }
+        return copia?.doc ?? null;
+      } catch (err) {
+        if (copia?.doc) return copia.doc;
+        throw err;
+      }
+    }),
+
+    /** Bonus età di una stagione conclusa per il nuovo Indice Cloro (ic/b/s{stagione}), legati alla versione dei riferimenti. */
+    leggiBonusIndice: (st, v) => avvolgi(async () => {
+      const chiave = `nuotifica.indice-b-${st}`;
+      try {
+        const copia = JSON.parse(localStorage.getItem(chiave) ?? 'null');
+        if (copia?.B && copia.v === v) return copia.B;
+      } catch { /* niente copia */ }
+      const testo = await leggiRtdb(`ic/b/s${st}`);
+      const B = typeof testo === 'string' ? JSON.parse(testo) : testo;
+      try {
+        if (B) localStorage.setItem(chiave, JSON.stringify({ v, B }));
+      } catch { /* archiviazione piena o non disponibile */ }
+      return B ?? null;
+    }),
+
+    /** Avvisi già visti dall'utente, una volta sola per account (users/{uid}.visti). */
+    segnaVisto: (uid, id) => avvolgi(() => F.updateDoc(F.doc(db, 'users', uid), {
+      visti: F.arrayUnion(id),
+      aggiornato: F.serverTimestamp(),
+    })),
 
     /** Tutte le gare di un atleta seguito (Realtime Database), o null. */
     leggiStorico: (k, fresco) => avvolgi(() => leggiRtdb(`st/${k}`, {}, { veloce: true, fresco })),

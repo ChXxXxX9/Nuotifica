@@ -270,7 +270,6 @@ export async function aggiornaPrimati({
   return cambiati.size;
 }
 
-const PESI_INDICE = [0.5, 0.3, 0.2];
 const GIORNI_BASE = 6.5;
 
 /**
@@ -294,17 +293,6 @@ export function aggiungiMovimenti(dati, righe, vecchio, adesso) {
   for (const [k, pos] of Object.entries(posizioni)) picco[k] = Math.min(picco[k] ?? pos, pos);
   dati.p = picco;
   return dati;
-}
-
-/** Indice Cloro: media pesata dei punti delle 3 gare migliori (una per specialità, la vasca migliore). */
-export function indiceCloro(risultati = []) {
-  const perGara = new Map();
-  for (const v of risultati) if (v.pt && (!perGara.has(v.c) || v.pt > perGara.get(v.c).pt)) perGara.set(v.c, v);
-  const migliori = [...perGara.values()].sort((a, b) => b.pt - a.pt).slice(0, 3);
-  if (!migliori.length) return null;
-  const pesi = PESI_INDICE.slice(0, migliori.length);
-  const totale = pesi.reduce((a, b) => a + b, 0);
-  return { valore: Math.round(migliori.reduce((x, v, i) => x + v.pt * pesi[i], 0) / totale), gare: migliori.map((v) => v.c) };
 }
 
 /**
@@ -341,9 +329,8 @@ export function voceIndice({
 }
 
 /**
- * classifiche/{stagione}-{vasca}-{gara}-{sesso} e classifiche/{stagione}-indice-{sesso}:
- * righe "chiave|nome|anno|società|valore|data" in ordine. Per la stagione in corso anche
- * b (posizioni della settimana scorsa, per ▲▼ e NUOVO), bd (quando) e p (posizione migliore).
+ * classifiche/{stagione}-{vasca}-{gara}-{sesso}: righe "chiave|nome|anno|società|valore|data" in ordine. Per la
+ * stagione in corso anche b (posizioni della settimana scorsa, per ▲▼ e NUOVO), bd (quando) e p (posizione migliore).
  * Con `indice` (riferimenti del nuovo Indice Cloro) anche classifiche/{stagione}-indice3-{sesso}.
  */
 export async function scriviClassifiche({
@@ -362,12 +349,6 @@ export async function scriviClassifiche({
         k, n: a.n, y: a.y, s, valore: v.t, d: v.d, tp: v.tp,
       });
     }
-    const vecchio = indiceCloro(a.risultati);
-    if (vecchio) {
-      aggiungi(`indice-${a.sx}`, {
-        k, n: a.n, y: a.y, s, valore: vecchio.valore, d: vecchio.gare.join(','),
-      });
-    }
     const v3 = voceIndice({
       k, n: a.n, y: a.y, s, sx: a.sx, risultati: a.risultati,
     }, st, indice);
@@ -380,8 +361,7 @@ export async function scriviClassifiche({
   const scritture = [];
   for (const [chiave, righe] of tabelle) {
     const percorso = `classifiche/${st}-${chiave}`;
-    const indice = chiave.startsWith('indice');
-    righe.sort((x, y) => (indice ? y.valore - x.valore : x.valore - y.valore) || x.n.localeCompare(y.n));
+    righe.sort((x, y) => x.valore - y.valore || x.n.localeCompare(y.n));
     const dati = {
       righe: righe.map((r) => [r.k, r.n, r.y ?? '', r.s, r.valore, r.d ?? '', ...(r.tp ? [r.tp] : [])].join('|')),
       agg: comeData(adesso),

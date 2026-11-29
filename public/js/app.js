@@ -8,7 +8,7 @@ import {
   paginaErrore, conCache, radice, deveInstallare, impostaNascosti, eNascosto,
 } from './nucleo.js';
 import {
-  tempo, nomeGara, periodo, quando, inCorso, iniziali, giorno, oggi, stagioneCorrente, nomeStagione,
+  tempo, nomeGara, periodo, quando, inCorso, iniziali, giorno, oggi, stagioneCorrente,
 } from './formato.js';
 import { vistaGare, vistaGara, delLazio, cartaGara, statoGara } from './viste-gare.js';
 import { vistaConsigli, vistaAdmin, eAdmin } from './viste-consigli.js';
@@ -17,6 +17,7 @@ import {
   vistaAtleti, vistaAtleta, leggiSeguiti, leggiAtleta, seguiAtleta,
 } from './viste-atleti.js';
 import { forseBenvenuto } from './benvenuto.js';
+import { avvisoNuovoIndice } from './spiegazioni.js';
 import {
   vistaSoloApp, gestisciTrasloco,
 } from './installazione.js';
@@ -29,12 +30,37 @@ import { PAGINE_LEGALI, vistaTestoLegale } from './testi-legali.js';
 import { vistaRichiesta } from './viste-privacy.js';
 
 const DATA_TRASLOCO = Date.parse('2026-11-16T00:00:00+01:00');
+// Quando è andato online il nuovo Indice Cloro: chi aveva già un account vede una volta l'avviso "Nuovo Indice Cloro".
+const DATA_INDICE_NUOVO = Date.parse('DATA_DA_METTERE');
+const AVVISO_INDICE = 'indice3';
+
+/** L'avviso "Nuovo Indice Cloro", una volta sola per account (anche da un altro telefono: profilo.visti). */
+function forseAvvisoIndice(creato) {
+  const uid = stato.utente?.uid;
+  if (!uid || !stato.profilo) return;
+  const visti = memoria('visti-avvisi') ?? [];
+  if (visti.includes(`${AVVISO_INDICE}:${uid}`) || (stato.profilo.visti ?? []).includes(AVVISO_INDICE)) return;
+  // Chi si è iscritto dopo il cambio non ha mai visto l'indice di prima.
+  if (creato && creato >= DATA_INDICE_NUOVO) return;
+  setTimeout(() => {
+    // Mai sopra un'altra finestra (il benvenuto, una spiegazione): ci si riprova la prossima volta.
+    if (document.querySelector('.benvenuto, dialog[open]')) return;
+    avvisoNuovoIndice({
+      quandoVisto: () => {
+        memoria('visti-avvisi', [...new Set([...(memoria('visti-avvisi') ?? []), `${AVVISO_INDICE}:${uid}`])]);
+        stato.profilo = { ...stato.profilo, visti: [...new Set([...(stato.profilo?.visti ?? []), AVVISO_INDICE])] };
+        api.segnaVisto?.(uid, AVVISO_INDICE).catch(() => {});
+      },
+    });
+  }, 900);
+}
 
 stato.filtro = memoria('filtro') ?? 'tutto';
 
 /* ---------- copia locale: l'app si apre subito con gli ultimi dati ---------- */
 
-const VERSIONE_COPIA = 2;
+// 3: Indice Cloro nuovo (la copia con quello di prima non si usa più).
+const VERSIONE_COPIA = 3;
 
 export function salvaCopia() {
   if (modoDemo || !stato.utente) return;
@@ -693,7 +719,7 @@ function vistaInstalla() {
 
 /* ---------- Per te ---------- */
 
-// Atleta seguito: ultima gara a sinistra, a destra l'Indice Cloro di adesso (lo stesso del profilo).
+// Atleta seguito: ultima gara a sinistra, a destra l'Indice Cloro (della stagione scorsa finché in questa non ci sono 3 gare diverse).
 function rigaSeguito(a) {
   // Scheda tolta su richiesta: resta solo il nome (dalla copia sul telefono) e "Smetti di seguire".
   if (eNascosto(a.k)) {
@@ -715,7 +741,7 @@ function rigaSeguito(a) {
           <span class="info" style="display:block">${ultimo ? `Ultima gara: ${esc(nomeGara(ultimo.c, { breve: true }))} · ${esc(giorno(ultimo.d))}` : esc(a.s ?? '')}</span>
         </span>
         <span class="destra">
-          ${ic ? `<span class="tempo">${ic.valore}</span><small class="etichetta-indice">Indice Cloro${scorsa ? ` ${esc(nomeStagione(ic.st))}` : ''}</small>` : ''}
+          ${ic ? `<span class="tempo">${ic.valore}</span><small class="etichetta-indice">Indice Cloro${scorsa ? ' · stagione scorsa' : ''}</small>` : ''}
         </span>
       </a>
     </li>`;
@@ -1012,6 +1038,10 @@ async function mostra() {
   // Chi usava già Nuotifica (account creato prima del trasloco) vede l'animazione anche sul nuovo indirizzo.
   const creato = stato.profilo.creato?.toMillis?.() ?? (stato.profilo.creato?.seconds ? stato.profilo.creato.seconds * 1000 : null);
   forseBenvenuto({ giaUtente: Boolean(creato && creato < DATA_TRASLOCO) });
+  if (!stato.avvisoIndiceProvato) {
+    stato.avvisoIndiceProvato = true;
+    forseAvvisoIndice(creato);
+  }
 
   if (p === 'impostazioni') return vistaImpostazioni();
   if (p === 'consigli') return vistaConsigli();

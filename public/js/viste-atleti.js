@@ -17,6 +17,7 @@ import { schedaRisultato } from './viste-gare.js';
 import { riempiPosizioni } from './posizioni.js';
 import { riempiAnnata } from './annata.js';
 import { tastoInfo } from './spiegazioni.js';
+import { riferimentiIndice, indiceAtleta, esordienteIndice } from './indice-uso.js';
 
 export const MAX_SEGUITI = 10;
 
@@ -101,21 +102,14 @@ export async function leggiAtleta(k, { fresco = false, italia = true } = {}) {
 }
 
 /**
- * Indice Cloro di adesso: quello della stagione in corso, altrimenti quello della scorsa.
- * È lo stesso numero del profilo e cambia a ogni gara nuova (si ricalcola dai tempi).
+ * Dati brevi degli atleti seguiti, per "Per te": ultima gara e Indice Cloro (quello della stagione scorsa
+ * finché in questa non ci sono 3 gare diverse).
  */
-export function indiceAttuale(risultati = []) {
-  const st = stagioneCorrente();
-  const ora = indiceCloro(risultati.filter((x) => stagioneDi(x.d) === st));
-  if (ora) return { valore: ora.valore, st };
-  const prima = String(Number(st) - 1);
-  const ieri = indiceCloro(risultati.filter((x) => stagioneDi(x.d) === prima));
-  return ieri ? { valore: ieri.valore, st: prima } : null;
-}
-
-/** Dati brevi degli atleti seguiti, per "Per te": ultima gara e Indice Cloro di adesso. */
 export async function leggiSeguiti(chiavi) {
-  const schede = await Promise.all(chiavi.map((k) => (eNascosto(k) ? null : leggiAtleta(k).catch(() => null))));
+  const [schede, rif] = await Promise.all([
+    Promise.all(chiavi.map((k) => (eNascosto(k) ? null : leggiAtleta(k).catch(() => null)))),
+    riferimentiIndice().catch(() => null),
+  ]);
   return chiavi.map((k, i) => {
     // Scheda tolta su richiesta: il nome si tiene dalla copia sul telefono.
     if (eNascosto(k)) {
@@ -124,8 +118,9 @@ export async function leggiSeguiti(chiavi) {
     }
     const a = schede[i];
     if (!a) return { k, n: k.replace(/-\d{4}$/, '').replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) };
+    const ic = indiceAtleta(a.r ?? [], a, rif, { perTe: true });
     return {
-      k, n: a.n, s: a.s, ultimo: a.r?.find((v) => v.t) ?? null, ic: indiceAttuale(a.r ?? []),
+      k, n: a.n, s: a.s, ultimo: a.r?.find((v) => v.t) ?? null, ic: ic ? { valore: ic.valore, st: ic.st } : null,
     };
   });
 }
@@ -309,7 +304,7 @@ export async function vistaAtleti() {
       leggiSeguiti(seguiti).then((schede) => {
         if (percorso() !== 'atleti') return;
         elencoSeguiti.innerHTML = schede.map((a) => `
-          <li><a href="#/atleta/${encodeURIComponent(a.k)}"><b>${esc(a.n)}</b><small>${esc([a.ic ? `Indice Cloro ${a.ic.valore}` : '', a.ultimo ? `ultima gara ${nomeGara(a.ultimo.c, { breve: true })} ${tempo(a.ultimo.t)}` : (a.s ?? '')].filter(Boolean).join(' · '))}</small></a></li>`).join('');
+          <li><a href="#/atleta/${encodeURIComponent(a.k)}"><b>${esc(a.n)}</b><small>${esc([a.ic ? `Indice Cloro ${a.ic.valore}${a.ic.st !== stagioneCorrente() ? ' · stagione scorsa' : ''}` : '', a.ultimo ? `ultima gara ${nomeGara(a.ultimo.c, { breve: true })} ${tempo(a.ultimo.t)}` : (a.s ?? '')].filter(Boolean).join(' · '))}</small></a></li>`).join('');
       }).catch(() => { elencoSeguiti.innerHTML = ''; });
     }
   });
@@ -411,7 +406,10 @@ export async function vistaAtleta(k) {
   // Gruppi di "Tutte le gare" aperti (restano aperti quando la pagina si ridisegna).
   const aperti = new Set();
   const st = stagioneCorrente();
-  const indice = indiceAttuale(risultati);
+  // Indice Cloro della stagione in corso (se non ha ancora tempi, quello della scorsa), per tutti, Esordienti compresi.
+  const indice = indiceAtleta(risultati, a, await riferimentiIndice().catch(() => null));
+  if (!qui()) return;
+  const esordiente = indice && esordienteIndice(a, indice.st);
 
   /* Scheda di una prestazione: la stessa delle gare (parziali, punti, posizioni, indice annata). */
   const dettaglio = (x, { pb = false } = {}) => schedaRisultato({
@@ -520,6 +518,7 @@ export async function vistaAtleta(k) {
             <div class="cifra"><b>${maxPunti || '–'}</b><small>Punti max</small></div>
             <div class="cifra cifra-indice"><b>${indice?.valore ?? '–'}</b><small class="titolo-con-info">Indice Cloro${indice && indice.st !== st ? ` ${esc(nomeStagione(indice.st))}` : ''}${tastoInfo('indice-cloro', 'Come funziona l\'Indice Cloro')}</small></div>
           </div>
+          ${esordiente ? '<p class="nota nota-esordienti">Gli Esordienti non entrano nelle classifiche dell\'Indice.</p>' : ''}
         </section>
 
         ${sezioneLimiti()}
@@ -742,13 +741,3 @@ export async function vistaAtleta(k) {
   }).catch(() => {});
 }
 
-/** Indice Cloro: media pesata dei punti delle 3 gare migliori (stessa formula del controllore). */
-export function indiceCloro(risultati = []) {
-  const perGara = new Map();
-  for (const v of risultati) if (v.pt && (!perGara.has(v.c) || v.pt > perGara.get(v.c).pt)) perGara.set(v.c, v);
-  const migliori = [...perGara.values()].sort((x, y) => y.pt - x.pt).slice(0, 3);
-  if (!migliori.length) return null;
-  const pesi = [0.5, 0.3, 0.2].slice(0, migliori.length);
-  const totale = pesi.reduce((x, y) => x + y, 0);
-  return { valore: Math.round(migliori.reduce((x, v, i) => x + v.pt * pesi[i], 0) / totale), gare: migliori.map((v) => v.c) };
-}
