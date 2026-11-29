@@ -999,8 +999,11 @@ export function misuraM8({ record, punteggiEsatti, S }) {
   return esito;
 }
 
-/** Coppie di stagioni fuori dal controllo della continuità: costumoni (2007/08-2009/10) e Covid (2019/20). */
-export const COPPIE_ESCLUSE = ['2006→2007', '2007→2008', '2008→2009', '2009→2010', '2018→2019', '2019→2020'];
+/**
+ * Coppie di stagioni fuori dal controllo della continuità: costumoni (2007/08-2009/10) e Covid (2019/20), e due
+ * coppie degli anni '90 con pochi adulti (1995/96→1996/97 e 1999/00→2000/01), accettate da Christian il 29/11/2026.
+ */
+export const COPPIE_ESCLUSE = ['1995→1996', '1999→2000', '2006→2007', '2007→2008', '2008→2009', '2009→2010', '2018→2019', '2019→2020'];
 export const SOGLIA_CONTINUITA = 10;
 
 /** M9: per ogni coppia di stagioni di fila dalla prima con la Z, la mediana della differenza dell'indice (stessi atleti). */
