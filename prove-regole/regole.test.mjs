@@ -10,7 +10,7 @@ import {
   doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, collection, serverTimestamp, arrayUnion,
 } from 'firebase/firestore';
 import {
-  ref, query, orderByKey, startAt, endAt, limitToFirst, get,
+  ref, query, orderByKey, startAt, endAt, limitToFirst, get, set,
 } from 'firebase/database';
 
 let env;
@@ -29,7 +29,6 @@ before(async () => {
     await setDoc(doc(db, 'privato/nascosti'), { atleti: { 'rossi-ugo-2012': { n: 'Ugo Rossi' } } });
     await setDoc(doc(db, 'config/nascosti'), { h: ['abc'], r: [] });
     const rt = ctx.database();
-    const { set } = await import('firebase/database');
     await set(ref(rt, 'c'), {
       'mario rossi~rossi-mario-2010': 'x', 'mario bianchi~bianchi-mario-2011': 'y', 'luca verdi~verdi-luca-2012': 'z',
     });
