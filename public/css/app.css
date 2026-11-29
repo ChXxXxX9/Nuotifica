@@ -1476,7 +1476,15 @@ a.chip { text-decoration: none; display: inline-flex; align-items: center; white
 .interruttore { display: inline-flex; align-items: center; gap: 6px; font-weight: 800; font-size: 13px; color: var(--tenue); white-space: nowrap; }
 .interruttore input { width: 20px; height: 20px; accent-color: var(--cloro); }
 .limite-atleta { padding: 12px 14px; margin-bottom: 8px; }
-.limite-atleta > a { display: flex; flex-direction: column; color: var(--testo); text-decoration: none; margin-bottom: 8px; }
+.limite-atleta > summary { display: flex; justify-content: space-between; align-items: center; gap: 10px; cursor: pointer; list-style: none; }
+.limite-atleta > summary::-webkit-details-marker { display: none; }
+.limite-atleta > summary > span:first-child { display: flex; flex-direction: column; min-width: 0; }
+.limite-atleta > summary small { color: var(--tenue); font-size: 12px; font-weight: 600; }
+.limite-atleta > summary::after { content: '▾'; color: var(--tenue); transition: transform 0.2s; }
+.limite-atleta[open] > summary::after { transform: rotate(180deg); }
+.limite-atleta[open] > summary { margin-bottom: 8px; }
+.conta-limiti { margin-left: auto; color: var(--tenue); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.link-set-limiti { display: inline-block; margin-top: 8px; font-size: 13px; font-weight: 700; text-decoration: none; }
 .limiti-atleta { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .limiti-atleta li {
   display: grid;

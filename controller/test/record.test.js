@@ -213,3 +213,28 @@ test('record: la notifica di un tempo da record dice che è in attesa di omologa
   }, { nome: 'Gara' }, 'https://x.app');
   assert.match(m.corpo, /Tempo da record · in attesa di omologazione/);
 });
+
+test('record: liste in JSON (solo ratificati, staffette, ex aequo)', async () => {
+  const { righeJson } = await import('../src/record.js');
+  const r = (x) => ({
+    recordStatus: 2, disciplineGroup: 'Freestyle', disciplineName: '50', disciplineDistance: 50, timeFormatted: '22.75',
+    date: '2026-10-16T00:00:00', city: 'Città', nationalityCode: 'USA', preferredFirstName: 'Anna', preferredLastName: 'ESEMPIO',
+    yearOfBirth: 2000, personId: 'x', ...x,
+  });
+  const righe = righeJson({
+    records: [
+      r(),
+      r({ date: '2026-10-29T00:00:00', preferredFirstName: 'Bea', preferredLastName: 'PROVA' }),
+      r({ disciplineGroup: 'Butterfly', disciplineName: '200', disciplineDistance: 200, timeFormatted: '01:48.56', recordStatus: 1 }),
+      r({ disciplineGroup: 'Medley Relay', disciplineName: '4x100', disciplineDistance: 400, isRelay: true, timeFormatted: '03:18.68', preferredFirstName: null, preferredLastName: null, fullName: 'Paese' }),
+    ],
+  });
+  assert.deepEqual(righe.map((x) => [x.c, x.t, x.d, x.n, x.naz]), [
+    ['50SL', 22750, '2026-10-16', 'Anna Esempio', 'USA'],
+    ['50SL', 22750, '2026-10-29', 'Bea Prova', 'USA'],
+    ['4x100MI', 198680, '2026-10-16', 'Paese', 'USA'],
+  ]);
+  // Niente anno di nascita né altri dati (regola 1).
+  assert.equal(righe[0].yearOfBirth, undefined);
+  assert.equal(righe[0].personId, undefined);
+});

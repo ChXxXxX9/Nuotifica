@@ -97,7 +97,9 @@ export async function vistaRecord() {
         <h2 class="titolo-risultati">${esc(nomeRecord({ tipo: scelta.tipo, cat }))} · vasca ${scelta.v} m · ${scelta.sx === 'M' ? 'maschi' : 'femmine'}</h2>
         ${attesa.length ? `<ul class="elenco elenco-record">${attesa.map((a) => rigaRecord(a, { attesa: true })).join('')}</ul>` : ''}
         ${individuali.length ? `<ul class="elenco elenco-record">${individuali.map((r) => rigaRecord(r)).join('')}</ul>`
-    : `<div class="vuoto"><strong>Nessun record</strong>${doc?.r?.length ? 'Per questa scelta la lista ufficiale non ha record.' : 'Le liste dei record arrivano a breve: torna tra un po\'.'}</div>`}
+    : `<div class="vuoto"><strong>Nessun record</strong>${!doc?.r?.length ? 'Le liste dei record arrivano a breve: torna tra un po\'.'
+      : scelta.tipo !== 'italiano' && scelta.v === 25 ? 'I record mondiali ed europei in vasca da 25 m arrivano a breve.'
+        : 'Per questa scelta la lista ufficiale non ha record.'}</div>`}
         ${staffette.length ? `<h2 class="titolo-risultati">Staffette</h2><ul class="elenco elenco-record">${staffette.map((r) => rigaRecord(r)).join('')}</ul>` : ''}
       </main>
       ${piede()}

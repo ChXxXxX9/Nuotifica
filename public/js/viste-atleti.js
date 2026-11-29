@@ -635,13 +635,18 @@ export async function vistaAtleta(k) {
     return `
       <section class="sezione">
         <div class="sezione-testa"><h2 class="sezione-titolo">Tempi limite</h2><a href="#/limiti">Scegli</a></div>
-        ${esiti.map(({ l, voci }) => `
-          <div class="scheda limite-atleta">
-            <a href="#/limiti/${encodeURIComponent(l.id)}"><b>${esc(l.nome)}</b><small>Vasca ${l.vasca} m${codici(a.y, a.sx, st).length ? ` · ${esc(nomeCategoriaAtleta(codici(a.y, a.sx, st), a.sx))}` : ''}</small></a>
+        ${esiti.map(({ l, voci }) => {
+    // Chiusi: si aprono toccandoli (sopra si vede solo quanti ne ha presi).
+    const presi = voci.filter((v) => v.esito.tipo === 'preso').length;
+    return `
+          <details class="scheda limite-atleta">
+            <summary><span><b>${esc(l.nome)}</b><small>Vasca ${l.vasca} m${codici(a.y, a.sx, st).length ? ` · ${esc(nomeCategoriaAtleta(codici(a.y, a.sx, st), a.sx))}` : ''}</small></span><span class="conta-limiti">${presi ? `${presi} ${presi === 1 ? 'preso' : 'presi'} su ${voci.length}` : `${voci.length} ${voci.length === 1 ? 'gara' : 'gare'}`}</span></summary>
             <ul class="limiti-atleta">${voci.map((v) => `
               <li class="esito-${v.esito.tipo}"><span>${esc(nomeGara(v.c, { breve: true }))}</span><b>${esc(tempo(v.sb.t))}</b><small>${v.esito.tipo === 'preso' ? 'preso ✓' : `${v.esito.tipo === 'quasi' ? 'quasi! ' : ''}manca ${esc(tempo(v.esito.diff))}`} · limite ${esc(tempo(v.lim))}</small></li>`).join('')}
             </ul>
-          </div>`).join('')}
+            <a class="link-set-limiti" href="#/limiti/${encodeURIComponent(l.id)}">Apri i tempi limite</a>
+          </details>`;
+  }).join('')}
       </section>`;
   }
   /* Coriandoli la prima volta che si vede un limite preso da un atleta seguito. */
