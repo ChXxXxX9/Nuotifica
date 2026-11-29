@@ -1657,3 +1657,47 @@ dialog.foglio-info::backdrop { background: rgba(0, 0, 0, 0.55); }
 
 /* App Check (reCAPTCHA): il marchio si nasconde; al suo posto "Questa app è protetta da reCAPTCHA." nell'accesso e nel piè di pagina. */
 .grecaptcha-badge { visibility: hidden !important; }
+
+/* Versione beta (accesso anticipato): etichetta accanto al logo e riquadro in Home che si può chiudere. */
+.etichetta-beta { margin-left: 6px; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--cloro-testo); color: var(--cloro-testo);
+  font-size: 11px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; line-height: 1.4; align-self: center; }
+.riquadro-beta { display: flex; gap: 10px; align-items: flex-start; margin: 4px 0 14px; padding: 12px 12px 12px 14px; border-radius: 14px;
+  border: 1px dashed var(--cloro-testo); background: var(--piastrella); }
+.riquadro-beta p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--tenue-2); }
+.riquadro-beta strong { color: var(--testo); }
+.riquadro-beta a { color: var(--cloro-testo); }
+.riquadro-beta .tasto-chiudi { flex: none; width: 32px; height: 32px; font-size: 22px; line-height: 1; }
+
+/* Classifica di una gara: concentramento e categoria. */
+.filtri-classifica { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.filtri-classifica .campo-mini { flex: 1 1 160px; min-width: 0; }
+.filtri-classifica select { width: 100%; }
+
+/* Admin → Panoramica: stato di salute e nuovi iscritti. */
+.riquadro-salute { margin-top: 10px; padding: 14px; border-radius: 16px; border: 1px solid var(--linea); background: var(--piastrella); }
+.riquadro-salute h2 { font-family: var(--titoli); font-size: 18px; margin: 0 0 10px; }
+.riquadro-salute.ok h2 { color: var(--cloro-testo); }
+.riquadro-salute.attenzione h2 { color: #e0a400; }
+.riquadro-salute.errore h2 { color: #ff6b6b; }
+.riquadro-salute ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.riquadro-salute li { display: grid; grid-template-columns: 14px 1fr; column-gap: 8px; font-size: 14px; line-height: 1.45; }
+.riquadro-salute li::before { content: ''; width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; grid-row: span 2; background: var(--cloro-testo); }
+.riquadro-salute li.livello-attenzione::before { background: #e0a400; }
+.riquadro-salute li.livello-errore::before { background: #ff6b6b; }
+.riquadro-salute li span { color: var(--tenue-2); }
+.barre-settimane { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.barre-settimane li { display: grid; grid-template-columns: 120px 1fr 34px; gap: 8px; align-items: center; font-size: 13px; }
+.barre-settimane .barra { height: 8px; border-radius: 4px; background: var(--linea); overflow: hidden; }
+.barre-settimane .barra i { display: block; height: 100%; background: var(--cloro-testo); }
+.barre-settimane b { text-align: right; }
+
+/* Admin → Dati: i dati grezzi in un riquadro che scorre. */
+.dati-grezzi { max-height: 60vh; overflow: auto; font-size: 12px; line-height: 1.4; padding: 10px; border-radius: 10px; background: var(--fondo);
+  border: 1px solid var(--linea); white-space: pre; }
+
+/* Tempi limite: i tempi della tabella si toccano per vedere chi li ha presi. */
+.tabella-limiti .tempo-limite { all: unset; cursor: pointer; padding: 2px 6px; border-radius: 6px; font-variant-numeric: tabular-nums; text-decoration: underline dotted; text-decoration-color: var(--linea); text-underline-offset: 4px; }
+.tabella-limiti .tempo-limite[aria-pressed="true"] { text-decoration: none; }
+.tabella-limiti .tempo-limite:hover, .tabella-limiti .tempo-limite:focus-visible { background: var(--fondo); outline: 1px solid var(--linea); }
+.tabella-limiti .tempo-limite[aria-pressed="true"] { background: var(--cloro); color: #0b1a12; font-weight: 800; }
+.qualificati { margin-top: 14px; }

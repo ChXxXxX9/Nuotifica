@@ -78,6 +78,7 @@ async function principale() {
     return;
   }
   const forza = Number(argomenti.find((x) => /^\d{4}$/.test(x))) || null;
+  let esitoGiro = { ok: false, errore: 'interrotto' };
   // Prima di tutto (di notte e nei giri di tutta Italia): lo storico degli atleti seguiti (aggiornato una volta a settimana), al massimo 30 minuti.
   if (['notte', 'tutto'].includes(lavoro) && !forza && rtdb && fonti.naz) {
     try {
@@ -103,6 +104,19 @@ async function principale() {
       scadenza: inizio + (MINUTI[lavoro] ?? 75) * 60_000,
     });
     const elenco = esito.esiti ?? [esito];
+    // Una volta a settimana, di notte: quanti atleti e squadre ci sono in tutta Italia (per Admin → Panoramica, circa 3 MB).
+    if (lavoro === 'notte' && rtdb) {
+      try {
+        const conteggi = (await db.leggi('meta/conteggi')) ?? {};
+        if (!conteggi.quando || Date.parse(adesso) - Date.parse(conteggi.quando) > 6.5 * 86_400_000) {
+          const [atleti, squadre] = await Promise.all([rtdb.chiavi('a'), rtdb.chiavi('sqs')]);
+          await db.scrivi('meta/conteggi', { atleti: atleti.size, squadre: squadre.size, quando: adesso });
+        }
+      } catch (e) {
+        annota('warning', `Conteggio di atleti e squadre non fatto: ${e.message}`);
+      }
+    }
+    esitoGiro = { ok: true };
     const minuti = Math.round((Date.now() - inizio) / 60_000);
     annota('notice', `${elenco.map(riassunto).join(' · ') || 'niente da fare'} — ${minuti} min, ${db.conta.scritture} scritture Firestore${rtdb ? `, ${rtdb.conta.scritture} invii al Realtime Database (${Math.round(rtdb.conta.byte / 1e6)} MB)` : ''}.`);
     if (esito.ancora && !forza) {
@@ -110,6 +124,7 @@ async function principale() {
       if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'ancora=si\n');
     }
   } catch (e) {
+    esitoGiro = { ok: false, errore: String(e.message ?? e).slice(0, 200) };
     // Un errore dopo un bel po' di lavoro (una connessione caduta) non deve fermare il ricaricamento:
     // si riparte con un altro giro. Se invece si ferma subito, è un problema vero e si lascia fermo.
     if (lavoro === 'tutto' && !forza && Date.now() - inizio > 20 * 60_000 && process.env.GITHUB_OUTPUT) {
@@ -125,6 +140,8 @@ async function principale() {
       scritture: giaGrad + db.conta.scritture + 1,
       mese,
       rtdb: (grad.mese === mese ? (grad.rtdb ?? 0) : 0) + chiama.scaricati.rtdb,
+      // Ultimo giro (per Admin → Panoramica): quando è finito, che lavoro era e com'è andato.
+      ultimo: { quando: new Date().toISOString(), lavoro, ...esitoGiro },
     });
   }
 }

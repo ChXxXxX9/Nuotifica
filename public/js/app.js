@@ -5,7 +5,7 @@ import {
 import {
   stato, api, backendCaricato, modoDemo, pocoMovimento, esc, memoria, dispositivo, percorso,
   avviso, mostraErrore, conAttesa, ICONE, tessera, barraTop, tabBar, piede, disegna, caricamento,
-  paginaErrore, conCache, radice, deveInstallare, impostaNascosti, eNascosto,
+  paginaErrore, conCache, radice, deveInstallare, impostaNascosti, eNascosto, BETA,
 } from './nucleo.js';
 import {
   tempo, nomeGara, periodo, quando, inCorso, iniziali, giorno, oggi, stagioneCorrente,
@@ -840,6 +840,11 @@ async function vistaPerTe() {
     <main class="pagina">
       <h1 class="nascosto">Per te</h1>
       ${mancaPush ? `<a class="richiamo" href="#/installa">${ICONE.campana}<span><strong>Attiva le notifiche</strong><small>Tempi dei tuoi atleti e avvisi appena escono.</small></span></a>` : ''}
+      ${BETA && !memoria('beta-chiuso') ? `
+        <div class="riquadro-beta" role="note">
+          <p><strong>Cloro è in versione beta.</strong> Stai usando un accesso anticipato: l'app è ancora in prova, quindi puoi trovare qualche errore, e pagine e funzioni possono cambiare spesso e in fretta, con aggiornamenti frequenti. Se qualcosa non torna, scrivici da <a href="#/consigli">Consigli</a>.</p>
+          <button class="tasto-icona tasto-chiudi" data-chiudi-beta aria-label="Chiudi l'avviso">×</button>
+        </div>` : ''}
       ${sezioneGare()}
       ${sezioneSeguiti()}
       ${sezioneAvvisi()}
@@ -850,6 +855,11 @@ async function vistaPerTe() {
     el.querySelector('[data-azione="tema"]')?.addEventListener('click', () => {
       applicaTema(temaScelto() === 'giorno' ? 'notte' : 'giorno');
       ridisegna(true);
+    });
+    el.querySelector('[data-chiudi-beta]')?.addEventListener('click', () => {
+      memoria('beta-chiuso', true);
+      ridisegna(true);
+      salvaIstantanea();
     });
     el.querySelectorAll('[data-filtro]').forEach((b) => b.addEventListener('click', () => {
       stato.filtro = b.dataset.filtro;

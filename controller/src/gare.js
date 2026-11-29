@@ -337,9 +337,11 @@ export async function aggiornaGare({
   // L'elenco delle gare in diretta a volte non risponde (per esempio "508 Resource Limit Is Reached" quando il
   // sito è sovraccarico, anche per ore): intanto si continuano a leggere le sedi delle gare in corso già note.
   let voci = [];
+  let motivo = null;
   try {
     voci = leggiElenco(await scarica(fonti.live));
   } catch (e) {
+    motivo = e.message;
     log(`Gare in diretta: elenco non letto (${e.message}).`);
   }
   const stato = (await db.leggi('meta/live')) ?? {};
@@ -351,6 +353,12 @@ export async function aggiornaGare({
     log(`Gare in diretta: elenco vuoto o non riconosciuto${gruppi.length ? `, leggo le ${gruppi.length} gare in corso già note` : ''}.`);
   }
   let salvaStato = false;
+  // Come sta l'elenco (per Admin → Panoramica): si scrive solo quando cambia.
+  const elencoOk = voci.length > 0;
+  if (stato.elenco?.ok !== elencoOk) {
+    stato.elenco = { ok: elencoOk, dal: adesso, ...(elencoOk ? {} : { motivo: motivo ?? 'elenco vuoto o non riconosciuto' }) };
+    salvaStato = true;
+  }
 
   // Gare nazionali con cronometraggio in diretta (batterie, finali, parziali).
   // L'elenco si rilegge ogni mezz'ora; intanto si usa quello ricordato.
@@ -368,7 +376,10 @@ export async function aggiornaGare({
     const inCorso = (stato.naz?.gruppi ?? []).filter((g) => g.dal <= oggi && oggi <= piuGiorni(g.al, 1));
     log(`Cronometraggio nazionale: ${stato.naz?.gruppi?.length ?? 0} gare in elenco${inCorso.length ? `, in corso: ${inCorso.map((g) => g.nome).join(', ')}` : ''}.`);
   }
-  if (!gruppi.length) return { gare: 0 };
+  if (!gruppi.length) {
+    if (salvaStato) await db.scrivi('meta/live', stato);
+    return { gare: 0 };
+  }
 
   // Una volta sola: l'indice di ricerca passa a "due lettere per pezzo" (ricerca più veloce).
   if (stato.indiceV !== 3 && db.elenca) {

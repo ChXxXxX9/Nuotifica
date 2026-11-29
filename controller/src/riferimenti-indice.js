@@ -5,7 +5,7 @@
 //   ic/b/s{st}      i bonus età di ogni stagione conclusa (per le classifiche delle stagioni passate)
 //   ic/v            la versione (l'app riscarica il documento solo quando cambia)
 // Poi controlla il calcolo con il codice vero dell'app (src/indice-cloro.js): misure M1-M8, Z e continuità.
-// Nei log solo numeri; i nomi (anteprima delle squadre del Lazio) vanno solo nell'Admin (privato/anteprimaIndice).
+// Nei log solo numeri, mai nomi di atleti.
 //   node src/riferimenti-indice.js <cartella esiti> [--forza] [--senza-scrivere]
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -17,10 +17,8 @@ import { creaFirestore } from './firestore.js';
 import { punti, tabella } from './punti.js';
 import { stagione } from './gare.js';
 import { oggiRoma } from './tempi.js';
-import { chiaveSquadra } from './ricerca.js';
 import { caricaPrivato, eNascosto } from './nascosti.js';
 import { datiClassificaIndice, PRIMA_STAGIONE as PRIMA_NOTTE } from './graduatorie.js';
-import { anteprimaSquadre, SQUADRE_ANTEPRIMA, squadreChieste } from './anteprima-indice.js';
 import { punteggiGare, indiceDaPunteggi, bonusStagione } from './indice-cloro.js';
 
 export const IN_CORSO = Number(process.env.STAGIONE_IN_CORSO || stagione(oggiRoma(new Date().toISOString())));
@@ -1047,7 +1045,7 @@ export function misuraContinuita({ record, perChiave }, da) {
   return { righe, sintesi, superato: fuori.length === 0, fuori };
 }
 
-/* ---------- classifiche e anteprima per l'admin ---------- */
+/* ---------- classifiche dell'Indice del Lazio ---------- */
 
 /** Classifiche dell'Indice del Lazio (solo atleti di Categoria) dalla prima stagione preparata di notte a oggi. */
 export function classificheLazio(record, adesso) {
@@ -1066,18 +1064,6 @@ export function classificheLazio(record, adesso) {
     voci: voci.length,
     complete: voci.filter((v) => v.completo).length,
   }));
-}
-
-/** Le squadre del Lazio con più atleti di Categoria nell'ultima stagione conclusa, per l'anteprima dell'admin. */
-function sceltePerAnteprima(record) {
-  const conta = new Map();
-  for (const r of record) {
-    if (r.st !== ULTIMA_CONCLUSA || r.reg !== LAZIO || !r.cat || !r.soc) continue;
-    conta.set(r.soc, (conta.get(r.soc) ?? 0) + 1);
-  }
-  const extra = squadreChieste(process.env.SQUADRE ?? '');
-  const lazio = [...conta].sort((p, q) => q[1] - p[1]).slice(0, SQUADRE_ANTEPRIMA).map(([nome]) => chiaveSquadra(nome));
-  return [...extra.map((id) => ({ id, intera: true })), ...lazio.filter((id) => !extra.includes(id)).map((id) => ({ id }))];
 }
 
 /* ---------- uscite (solo numeri) ---------- */
@@ -1215,18 +1201,12 @@ async function principale() {
   for (let i = 0; i < classifiche.length; i += 4) await db.scriviTanti(classifiche.slice(i, i + 4));
   // Le classifiche dell'Indice di prima (classifiche/{stagione}-indice-{sesso}) non servono più: si tolgono.
   for (let s = PRIMA_NOTTE; s <= IN_CORSO; s++) for (const sx of ['M', 'F']) await db.elimina(`classifiche/${s}-indice-${sx}`);
-  // Anteprima delle squadre del Lazio, solo per l'admin.
-  const anteprima = await anteprimaSquadre({
-    rtdb, scelte: sceltePerAnteprima(x.record), indice: doc, conclusa: ULTIMA_CONCLUSA, adesso,
-  });
-  await db.scrivi('privato/anteprimaIndice', anteprima);
   scrivi('esito.json', JSON.stringify({
     scritto: true,
     versione: doc.versione,
     classifiche: classifiche.map((c) => ({ percorso: c.percorso, atleti: c.voci, conLeGareMinime: c.complete })),
-    anteprima: anteprima.squadre.length,
   }));
-  log(`Scritti ic/rif, ${Object.keys(doc.bonus).length} stagioni di bonus, ${classifiche.length} classifiche del Lazio e l'anteprima di ${anteprima.squadre.length} squadre (${Math.round(chiama.scaricati.rtdb / 1e6)} MB scaricati in tutto).`);
+  log(`Scritti ic/rif, ${Object.keys(doc.bonus).length} stagioni di bonus, ${classifiche.length} classifiche del Lazio (${Math.round(chiama.scaricati.rtdb / 1e6)} MB scaricati in tutto).`);
   if (process.env.GITHUB_OUTPUT) writeFileSync(process.env.GITHUB_OUTPUT, 'scritto=si\n', { flag: 'a' });
   console.log(process.env.GITHUB_ACTIONS ? `::notice title=Indice Cloro::${riassunto}` : riassunto);
 }

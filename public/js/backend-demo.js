@@ -419,7 +419,23 @@ export function creaBackendDemo() {
       return {
         utenti: 128, atleti: Object.keys(DEMO.atleti).length, consigli, annunci,
         stato: { ultimoControllo: new Date(Date.now() - 180_000).toISOString(), esito: 'ok', messaggio: 'Nessuna novità.' },
-        budget: { scritture: 4210, letture: 380 },
+        budget: { scritture: 4210, letture: 380, giorno: new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }) },
+        budgetGrad: { ultimo: { quando: new Date(Date.now() - 8 * 3_600_000).toISOString(), ok: true, lavoro: 'notte' } },
+        diretta: { elenco: { ok: true, dal: new Date(Date.now() - 86_400_000) }, ultimaLettura: new Date(Date.now() - 600_000) },
+        sentinella: {},
+        conteggi: { atleti: 136566, squadre: 2343, quando: new Date(Date.now() - 2 * 86_400_000) },
+        nuovi: {
+          oggi: 2, sette: 9, trenta: 31, settimane: Array.from({ length: 8 }, (_, i) => ({ da: new Date(Date.now() - i * 7 * 86_400_000), n: [9, 7, 5, 4, 3, 2, 1, 0][i] })),
+        },
+        graduatorie: { rtdb: { 2026: new Date(Date.now() - 86_400_000).toISOString(), 2025: new Date(Date.now() - 20 * 86_400_000).toISOString() } },
+      };
+    },
+    async datiGrezzi({ rtdb = [], firestore = [] }) {
+      await pausa(80);
+      const atleta = (k) => DEMO.atleti[k] ?? null;
+      return {
+        rtdb: Object.fromEntries(rtdb.map((x) => [x, x.startsWith('a/') && atleta(x.slice(2)) ? { i: `${atleta(x.slice(2)).n}|${atleta(x.slice(2)).y}|${atleta(x.slice(2)).sx}` } : null])),
+        firestore: Object.fromEntries(firestore.map((x) => [x, x.startsWith('atleti/') ? atleta(x.slice(7)) : null])),
       };
     },
     async aggiornaConsiglio(id, dati) { await pausa(); Object.assign(consigli.find((c) => c.id === id) ?? {}, dati); },

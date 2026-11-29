@@ -4,8 +4,9 @@ import {
   percorso, parametriHash, memoria,
 } from './nucleo.js';
 import {
-  tempo, differenza, nomeGara, periodo, mese, metri, velocita, oggi, stagioneDi,
+  tempo, differenza, nomeGara, periodo, mese, metri, velocita, oggi, stagioneDi, codici, nomeCodice,
 } from './formato.js';
+import { codiciPerSesso } from './categorie.js';
 import { seguiAtleta, eSeguito } from './viste-atleti.js';
 import { riempiPosizioni } from './posizioni.js';
 import { tastoInfo } from './spiegazioni.js';
@@ -368,6 +369,44 @@ function rigaRisultato(i, r, { posizione, sotto, indice } = {}) {
     </li>`;
 }
 
+/* ---------- classifica: un concentramento o tutti, una categoria o tutte ---------- */
+
+/** Codici di categoria di un atleta nella stagione della gara (es. ['R', 'R14']). */
+const codiciDi = (r, sx, st) => (r.y && ['M', 'F'].includes(sx) ? codici(r.y, sx, st) : []);
+
+/**
+ * Le scelte possibili per la classifica di un evento: i concentramenti (sedi, con le date) se sono più di uno,
+ * e le categorie degli atleti (con gli anni di Ragazzi e Juniores) se sono più di una.
+ */
+export function filtriClassifica(evento, { sx, st } = {}) {
+  const sedi = new Map();
+  for (const b of evento.b) {
+    if (!b.sede) continue;
+    const x = sedi.get(b.sede) ?? { sede: b.sede, dal: b.d ?? '', al: b.d ?? '' };
+    if (b.d && (!x.dal || b.d < x.dal)) x.dal = b.d;
+    if (b.d && (!x.al || b.d > x.al)) x.al = b.d;
+    sedi.set(b.sede, x);
+  }
+  const presenti = new Set(evento.b.flatMap((b) => b.r.flatMap((r) => codiciDi(r, sx, st))));
+  const cat = codiciPerSesso(sx).filter((c) => presenti.has(c));
+  const larghe = cat.filter((c) => c.length <= 2 && !/\d/.test(c));
+  return {
+    sedi: sedi.size > 1 ? [...sedi.values()].sort((a, b) => a.dal.localeCompare(b.dal) || a.sede.localeCompare(b.sede)) : [],
+    categorie: larghe.length > 1 || cat.length > larghe.length ? cat : [],
+  };
+}
+
+/** L'evento con le sole batterie di un concentramento e i soli atleti di una categoria (se scelti). */
+export function filtraEvento(evento, { sede = '', categoria = '', sx, st } = {}) {
+  if (!sede && !categoria) return evento;
+  return {
+    ...evento,
+    b: evento.b.filter((b) => !sede || b.sede === sede)
+      .map((b) => ({ ...b, r: categoria ? b.r.filter((r) => codiciDi(r, sx, st).includes(categoria)) : b.r }))
+      .filter((b) => b.r.length),
+  };
+}
+
 /** Righe e HTML per la vista "batterie", "classifica" o "annata". Le righe servono ad aprire le schede. */
 function costruisciElenco(evento, vista, contesto = {}) {
   const righe = [];
@@ -407,7 +446,7 @@ function costruisciElenco(evento, vista, contesto = {}) {
   }).join('')}</ol>`).join('');
     return { righe, html };
   }
-  const { conTempo, senza, posizioni } = classificaEvento(evento);
+  const { conTempo, senza, posizioni } = classificaEvento(filtraEvento(evento, contesto));
   const pezzi = conTempo.map((x) => {
     const pos = posizioni.get(x.r);
     righe.push({
@@ -461,7 +500,12 @@ export async function vistaGara(id) {
   };
   const vai = (params) => {
     const { cat, e, v } = scelta();
-    const q = new URLSearchParams({ c: cat.id, ...(e ? { e } : {}), ...(v ? { v } : {}), ...params });
+    const attuali = parametriHash();
+    const tieni = Object.fromEntries(['z', 'k'].filter((x) => attuali.get(x)).map((x) => [x, attuali.get(x)]));
+    const q = new URLSearchParams({
+      c: cat.id, ...(e ? { e } : {}), ...(v ? { v } : {}), ...tieni, ...params,
+    });
+    for (const x of ['z', 'k']) if (!q.get(x)) q.delete(x);
     if (params.c && params.c !== cat.id) q.delete('e');
     history.replaceState(null, '', `#/gara/${encodeURIComponent(id)}?${q}`);
     mostraCategoria({ aggiornamento: true });
@@ -476,11 +520,30 @@ export async function vistaGara(id) {
     const soloClassifica = gara.fonte === 'italia';
     const atleti = evento ? evento.b.reduce((t, b) => t + b.r.length, 0) : 0;
     let elenco = { righe: [], html: '' };
+    // Classifica: tutti i concentramenti o uno solo, tutte le categorie o una (scelte nell'indirizzo: z e k).
+    const st = evento ? stagioneDi(evento.b.find((b) => b.d)?.d ?? gara.dal) : null;
+    const filtri = evento && vista === 'classifica' ? filtriClassifica(evento, { sx: cat.sx, st }) : { sedi: [], categorie: [] };
+    const p = parametriHash();
+    const sede = filtri.sedi.some((x) => x.sede === p.get('z')) ? p.get('z') : '';
+    const categoria = filtri.categorie.includes(p.get('k')) ? p.get('k') : '';
     if (evento) {
       elenco = costruisciElenco(evento, vista, {
-        annate, v: gara.vasca, sx: cat.sx,
+        annate, v: gara.vasca, sx: cat.sx, st, sede, categoria,
       });
     }
+    const sceltaFiltri = filtri.sedi.length || filtri.categorie.length ? `
+          <div class="filtri-classifica">
+            ${filtri.sedi.length ? `<label class="campo-mini">Concentramento
+              <select data-z>
+                <option value="">Tutti (classifica totale)</option>
+                ${filtri.sedi.map((x) => `<option value="${esc(x.sede)}" ${x.sede === sede ? 'selected' : ''}>${esc([x.sede, x.dal ? periodo(x.dal, x.al) : ''].filter(Boolean).join(' · '))}</option>`).join('')}
+              </select></label>` : ''}
+            ${filtri.categorie.length ? `<label class="campo-mini">Categoria
+              <select data-k>
+                <option value="">Tutte le categorie</option>
+                ${filtri.categorie.map((c) => `<option value="${esc(c)}" ${c === categoria ? 'selected' : ''}>${esc(['R', 'J'].includes(c) ? `${nomeCodice(c, cat.sx)} (tutti gli anni)` : nomeCodice(c, cat.sx))}</option>`).join('')}
+              </select></label>` : ''}
+          </div>` : '';
     righe = elenco.righe;
     aperta = null;
     return `
@@ -510,6 +573,7 @@ export async function vistaGara(id) {
             <button class="segmento" role="tab" data-v="classifica" aria-selected="${vista === 'classifica'}">Classifica</button>
             ${gara.vasca && ['M', 'F'].includes(cat.sx) ? `<button class="segmento" role="tab" data-v="annata" aria-selected="${vista === 'annata'}">Annata</button>` : ''}
           </div>
+          ${sceltaFiltri}
           ${elenco.html}
           <p class="nota" style="margin-top:16px">Tocca un nome per la sua gara: parziali, punti e posizioni. Punti World Aquatics; PB = nuovo personale, SB = migliore della stagione.</p>`
     : '<div class="vuoto" style="margin-top:16px"><strong>Ancora nessun risultato</strong>Appena escono li trovi qui.</div>'}
@@ -521,6 +585,8 @@ export async function vistaGara(id) {
     el.querySelectorAll('[data-c]').forEach((b) => b.addEventListener('click', () => vai({ c: b.dataset.c })));
     el.querySelectorAll('[data-e]').forEach((b) => b.addEventListener('click', () => vai({ e: b.dataset.e })));
     el.querySelectorAll('[data-v]').forEach((b) => b.addEventListener('click', () => vai({ v: b.dataset.v })));
+    el.querySelector('[data-z]')?.addEventListener('change', (e) => vai({ z: e.target.value }));
+    el.querySelector('[data-k]')?.addEventListener('change', (e) => vai({ k: e.target.value }));
     // Un risultato aperto alla volta; la scheda si disegna solo quando si apre.
     el.querySelectorAll('.risultato > button').forEach((b) => b.addEventListener('click', () => {
       const i = Number(b.dataset.i);

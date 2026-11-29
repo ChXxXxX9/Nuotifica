@@ -3,7 +3,7 @@ name: Indice Cloro
 # Riferimenti del nuovo Indice Cloro (src/riferimenti-indice.js): una volta a stagione, quando c'è una
 # stagione conclusa nuova (il 15 di ogni mese si controlla, e si rifà solo se serve), oppure a mano.
 # Legge i dati di tutta Italia dal Realtime Database, calcola i riferimenti, li controlla con il codice
-# dell'app e li scrive (ic/ nel Realtime Database, classifiche del Lazio, anteprima per l'admin).
+# dell'app e li scrive (ic/ nel Realtime Database, classifiche del Lazio).
 # Nel riassunto solo numeri; le tabelle escono solo cifrate. Poi rifà i riassunti di tutte le squadre.
 on:
   schedule:
@@ -16,14 +16,6 @@ on:
         default: ''
       scrivi:
         description: '"no" = calcola e controlla soltanto, senza scrivere niente'
-        required: false
-        default: ''
-      anteprima:
-        description: '"si" = rifai solo l''anteprima per l''admin, con i riferimenti già scritti (pochi MB)'
-        required: false
-        default: ''
-      squadre:
-        description: 'Squadre in più nell''anteprima, per intero (nomi o chiavi separati da virgola)'
         required: false
         default: ''
 
@@ -44,22 +36,12 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-      - name: Solo anteprima
-        if: ${{ inputs.anteprima == 'si' }}
-        working-directory: controller
-        env:
-          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-          RTDB_URL: https://nuotifica-default-rtdb.europe-west1.firebasedatabase.app
-          SQUADRE: ${{ inputs.squadre }}
-        run: node src/anteprima-indice.js
       - name: Riferimenti
-        if: ${{ inputs.anteprima != 'si' }}
         id: calcolo
         working-directory: controller
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           RTDB_URL: https://nuotifica-default-rtdb.europe-west1.firebasedatabase.app
-          SQUADRE: ${{ inputs.squadre }}
         run: |
           mkdir -p "$RUNNER_TEMP/esiti"
           OPZIONI=""
@@ -67,7 +49,7 @@ jobs:
           if [ "${{ inputs.scrivi }}" = "no" ]; then OPZIONI="$OPZIONI --senza-scrivere"; fi
           node --max-old-space-size=6000 src/riferimenti-indice.js "$RUNNER_TEMP/esiti" $OPZIONI
       - name: Esiti (solo cifrati)
-        if: ${{ !cancelled() && inputs.anteprima != 'si' }}
+        if: ${{ !cancelled() }}
         run: |
           cat > "$RUNNER_TEMP/pub.pem" <<'CHIAVE'
           -----BEGIN PUBLIC KEY-----

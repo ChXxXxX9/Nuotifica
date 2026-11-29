@@ -12,14 +12,14 @@ import {
 } from './categorie.js';
 import { leggiFileLimiti, leggiTabellaLimiti, righeDaTesto, modelloCsv } from './tabella-limiti.js';
 import { GARE, leggiTempo } from './viste-classifiche.js';
-import { cerca } from './viste-atleti.js';
+import { cerca, cercaSquadre } from './viste-atleti.js';
 import { eAdmin } from './viste-consigli.js';
 import { comprimiFoto } from './viste-privacy.js';
 
 const SEZIONI = [
   ['panoramica', 'Panoramica'], ['consigli', 'Consigli'], ['annunci', 'Annunci'], ['limiti', 'Tempi limite'],
   ['categorie', 'Categorie'], ['richieste', 'Richieste'], ['segnali', 'Segnali'], ['inattivi', 'Inattivi'], ['nascosti', 'Atleti nascosti'], ['utenti', 'Utenti'],
-  ['indice', 'Indice Cloro'],
+  ['dati', 'Dati'],
 ];
 const NOME_TIPO = {
   idea: 'Idea', problema: 'Problema', altro: 'Altro', errore: 'Errore nei dati',
@@ -54,7 +54,7 @@ export async function vistaAdmin() {
   stato.admin = true;
   const sez = parametriHash().get('sez') ?? 'panoramica';
   const vista = {
-    panoramica, consigli, annunci, limiti, categorie, richieste, segnali, inattivi, nascosti, utenti, indice,
+    panoramica, consigli, annunci, limiti, categorie, richieste, segnali, inattivi, nascosti, utenti, dati,
   }[sez] ?? panoramica;
   try {
     await vista();
@@ -66,12 +66,80 @@ export async function vistaAdmin() {
 /* ---------- panoramica e lavori ---------- */
 
 /** Download del mese dal Realtime Database (il mese di Firebase segue l'ora della California). */
-function scaricatoMese(budget = {}, budgetGrad = {}) {
-  const mese = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }).slice(0, 7);
-  const byte = [budget, budgetGrad].reduce((t, x) => t + (x?.mese === mese ? (x.rtdb ?? 0) : 0), 0);
-  return byte >= 1e9
-    ? `${(byte / 1e9).toLocaleString('it-IT', { maximumFractionDigits: 1 })} GB`
-    : `${Math.round(byte / 1e6).toLocaleString('it-IT')} MB`;
+/** Il "giorno" delle quote di Firestore: la data in California (riparte alle 9:00 in Italia). */
+const giornoQuota = (d = new Date()) => d.toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+
+function scaricatoMeseByte(budget = {}, budgetGrad = {}) {
+  const mese = giornoQuota().slice(0, 7);
+  return [budget, budgetGrad].reduce((t, x) => t + (x?.mese === mese ? (x.rtdb ?? 0) : 0), 0);
+}
+const inGB = (byte) => (byte >= 1e9
+  ? `${(byte / 1e9).toLocaleString('it-IT', { maximumFractionDigits: 1 })} GB`
+  : `${Math.round(byte / 1e6).toLocaleString('it-IT')} MB`);
+const minutiFa = (d) => (d ? Math.round((Date.now() - d.getTime()) / 60_000) : null);
+const ora = (d) => (d ? d.toLocaleString('it-IT', {
+  weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+}) : '–');
+
+/**
+ * Lo stato di salute, con controlli veri: controllore, sito degli avvisi, diretta, graduatorie della notte,
+ * sentinella, scritture di oggi e download del mese. Ogni voce: { livello: ok | attenzione | errore, titolo, testo }.
+ */
+function salute(dati) {
+  const s = dati.stato ?? {};
+  const b = dati.budget ?? {};
+  const g = dati.budgetGrad ?? {};
+  const voci = [];
+  const ultimo = s.ultimoControllo ? new Date(s.ultimoControllo) : null;
+  const fa = minutiFa(ultimo);
+  voci.push({
+    livello: fa == null || fa > 30 ? 'errore' : fa > 12 ? 'attenzione' : 'ok',
+    titolo: 'Controllore',
+    testo: ultimo ? `Ultimo giro ${ora(ultimo)} (${fa} minuti fa). Gira ogni 5 minuti.` : 'Nessun giro registrato.',
+  });
+  voci.push({
+    livello: s.esito === 'ok' ? 'ok' : 'attenzione',
+    titolo: 'Sito degli avvisi',
+    testo: s.esito === 'ok' ? 'All\'ultimo giro ha risposto.'
+      : `All'ultimo giro non ha risposto${s.messaggio ? ` (${String(s.messaggio).slice(0, 80)})` : ''}: si riprova a ogni giro. Capita spesso, gli avvisi arrivano al giro dopo.`,
+  });
+  const el = dati.diretta?.elenco;
+  const letto = dati.diretta?.ultimaLettura;
+  voci.push({
+    livello: !el ? 'attenzione' : el.ok ? 'ok' : 'errore',
+    titolo: 'Diretta delle gare',
+    testo: `${!el ? 'Stato dell\'elenco non ancora registrato.' : el.ok ? `L'elenco delle gare risponde (da ${ora(el.dal)}).`
+      : `L'elenco delle gare non risponde da ${ora(el.dal)} (${el.motivo ?? ''}): leggo lo stesso le gare in corso già note.`}${letto ? ` Ultimi risultati letti ${ora(letto)}.` : ''}`,
+  });
+  const notte = g.ultimo?.quando ? new Date(g.ultimo.quando) : null;
+  const ore = notte ? (Date.now() - notte.getTime()) / 3_600_000 : null;
+  voci.push({
+    livello: !notte ? 'attenzione' : !g.ultimo.ok ? 'errore' : ore > 36 ? 'attenzione' : 'ok',
+    titolo: 'Graduatorie della notte',
+    testo: !notte ? 'Ultimo giro non ancora registrato (si vede dalla prossima notte).'
+      : `Ultimo giro finito ${ora(notte)}${g.ultimo.ok ? ', andato bene' : `, con un errore: ${g.ultimo.errore ?? ''}`}.`,
+  });
+  const sen = dati.sentinella ?? {};
+  voci.push({
+    livello: sen.fermo ? 'errore' : 'ok',
+    titolo: 'Sentinella',
+    testo: sen.fermo ? `Ha trovato il controllore fermo (avviso ${ora(sen.avvisato ? new Date(sen.avvisato) : null)}).`
+      : `Nessun allarme${sen.ripartito ? ` (ultimo: ripartito ${ora(new Date(sen.ripartito))})` : ''}.`,
+  });
+  const oggi = giornoQuota();
+  const scritte = (b.giorno === oggi ? (b.scritture ?? 0) : 0) + (g.giorno === oggi ? (g.scritture ?? 0) : 0);
+  voci.push({
+    livello: scritte >= 18_000 ? 'errore' : scritte >= 15_000 ? 'attenzione' : 'ok',
+    titolo: 'Scritture su Firestore oggi',
+    testo: `${scritte.toLocaleString('it-IT')} su 20.000 (controllore ${(b.giorno === oggi ? b.scritture ?? 0 : 0).toLocaleString('it-IT')}, graduatorie ${(g.giorno === oggi ? g.scritture ?? 0 : 0).toLocaleString('it-IT')}). Il conto riparte alle 9:00.`,
+  });
+  const byte = scaricatoMeseByte(b, g);
+  voci.push({
+    livello: byte >= 8e9 ? 'errore' : byte >= 6e9 ? 'attenzione' : 'ok',
+    titolo: 'Download dal Realtime Database del mese',
+    testo: `${inGB(byte)} su 10 GB gratuiti (controllore e graduatorie; l'app degli utenti si vede solo nella console di Firebase).`,
+  });
+  return voci;
 }
 
 async function panoramica() {
@@ -79,32 +147,47 @@ async function panoramica() {
   const dati = await api.datiAdmin();
   if (!qui()) return;
   const s = dati.stato ?? {};
-  const b = dati.budget ?? {};
   const corrente = Number(stagioneCorrente());
   const stagioni = [];
   for (let x = corrente; x >= 2018; x--) stagioni.push(x);
+  const voci = salute(dati);
+  const male = voci.filter((v) => v.livello !== 'ok');
+  const nuovi = dati.nuovi ?? {};
+  const massimo = Math.max(1, ...(nuovi.settimane ?? []).map((x) => x.n ?? 0));
+  const c = dati.conteggi ?? {};
   disegna(pagina('panoramica', `
-    <div class="cifre" style="margin-top:10px">
+    <section class="riquadro-salute ${male.some((v) => v.livello === 'errore') ? 'errore' : male.length ? 'attenzione' : 'ok'}">
+      <h2>${male.some((v) => v.livello === 'errore') ? 'Qualcosa non va' : male.length ? 'Quasi tutto a posto' : 'Tutto a posto'}</h2>
+      <ul>${voci.map((v) => `<li class="livello-${v.livello}"><b>${esc(v.titolo)}</b><span>${esc(v.testo)}</span></li>`).join('')}</ul>
+    </section>
+    <div class="cifre" style="margin-top:14px">
       <div class="cifra"><b>${dati.utenti ?? '–'}</b><small>Iscritti</small></div>
-      <div class="cifra"><b>${dati.atleti ?? '–'}</b><small>Atleti</small></div>
-      <div class="cifra"><b>${dati.squadre ?? '–'}</b><small>Squadre</small></div>
-      <div class="cifra"><b>${(dati.consigli ?? []).filter((c) => c.stato === 'nuovo').length}</b><small>Consigli nuovi</small></div>
+      <div class="cifra"><b>${nuovi.sette ?? '–'}</b><small>Nuovi in 7 giorni</small></div>
+      <div class="cifra"><b>${c.atleti ? c.atleti.toLocaleString('it-IT') : '–'}</b><small>Atleti in Italia</small></div>
+      <div class="cifra"><b>${c.squadre ? c.squadre.toLocaleString('it-IT') : '–'}</b><small>Squadre</small></div>
+      <div class="cifra"><b>${(dati.consigli ?? []).filter((x) => x.stato === 'nuovo').length}</b><small>Consigli nuovi</small></div>
     </div>
+    <p class="nota" style="margin-top:6px">${c.quando ? `Atleti e squadre contati ${esc(ora(c.quando))} (una volta a settimana, di notte).` : 'Atleti e squadre si contano una volta a settimana, di notte: il primo conteggio arriva dalla prossima notte.'} Schede del Lazio della stagione: ${dati.schedeLazio ?? '–'}.</p>
     <div class="griglia-admin">
       <section class="sezione">
-        <div class="sezione-testa"><h2 class="sezione-titolo">Sistema</h2></div>
+        <div class="sezione-testa"><h2 class="sezione-titolo">Nuovi iscritti</h2></div>
+        <p class="nota">Oggi ${nuovi.oggi ?? '–'} · ultimi 7 giorni ${nuovi.sette ?? '–'} · ultimi 30 giorni ${nuovi.trenta ?? '–'}</p>
+        <ul class="barre-settimane">${(nuovi.settimane ?? []).map((x, i) => `
+          <li><span>${i === 0 ? 'questa settimana' : `dal ${esc(x.da.toLocaleDateString('it-IT', { day: 'numeric', month: 'short' }))}`}</span>
+            <span class="barra"><i style="width:${Math.round(((x.n ?? 0) / massimo) * 100)}%"></i></span><b>${x.n ?? '–'}</b></li>`).join('')}</ul>
+      </section>
+      <section class="sezione">
+        <div class="sezione-testa"><h2 class="sezione-titolo">Altro</h2></div>
         <ul class="elenco elenco-admin">
-          <li class="scheda"><b>Ultimo controllo avvisi</b><span>${esc(s.ultimoControllo ? quando(new Date(s.ultimoControllo)) : '–')} · ${esc(s.esito ?? '')}</span></li>
-          <li class="scheda"><b>Scritture su Firestore oggi</b><span>${(b.scritture ?? 0) + (dati.budgetGrad?.scritture ?? 0)} su 20.000 (controllore ${b.scritture ?? 0}, graduatorie ${dati.budgetGrad?.scritture ?? 0})</span></li>
-          <li class="scheda"><b>Scaricato dal Realtime Database questo mese</b><span>${scaricatoMese(b, dati.budgetGrad)} dal controllore e dalle graduatorie, su 10 GB gratuiti che valgono anche per l'app</span></li>
           <li class="scheda"><b>Testi dei PDF letti</b><span>${dati.testi ?? 0} documenti</span></li>
-          ${s.messaggio ? `<li class="scheda"><b>Ultimo messaggio</b><span>${esc(String(s.messaggio).slice(0, 200))}</span></li>` : ''}
+          ${s.messaggio ? `<li class="scheda"><b>Ultimo messaggio del controllore</b><span>${esc(String(s.messaggio).slice(0, 200))}</span></li>` : ''}
         </ul>
       </section>
       <section class="sezione">
         <div class="sezione-testa"><h2 class="sezione-titolo">Graduatorie lette</h2></div>
+        <p class="nota">Tutta Italia, ultima lettura di ogni stagione (la stagione in corso ogni settimana, la scorsa ogni mese).</p>
         <ul class="stagioni-lette">${stagioni.map((x) => {
-    const fatta = dati.graduatorie?.[x];
+    const fatta = dati.graduatorie?.rtdb?.[x];
     return `<li class="${fatta ? 'fatta' : ''}"><b>${nomeStagione(x)}</b><small>${fatta ? esc(quando(new Date(fatta))) : 'da leggere'}</small></li>`;
   }).join('')}</ul>
       </section>
@@ -605,7 +688,7 @@ async function richieste() {
       <li class="scheda consiglio richiesta${lunga ? ' richiesta-lunga' : ''}" data-id="${esc(r.id)}">
         <div class="consiglio-testa"><span class="tipo">${esc(TIPO_RICHIESTA[r.tipo] ?? r.tipo ?? '')}</span><span>${esc(quando(r.creato))}${r.manuale ? ' · a mano' : ''}</span><span class="stato-consiglio">${esc(STATI_RICHIESTA[r.stato] ?? r.stato)}</span></div>
         ${r.ripulita ? '<p class="nota">Dati della verifica cancellati.</p>' : `
-        <p><b>${esc(r.nome || r.atleta)}</b> <small class="nota">${esc(r.atleta ?? '')}</small></p>
+        <p><b>${esc(r.nome || r.atleta)}</b> <small class="nota">${esc(r.atleta ?? '')}</small>${r.atleta ? ` · <a href="#/admin?sez=dati&k=${encodeURIComponent(r.atleta)}">Dati</a>` : ''}</p>
         <dl class="dati-richiesta">
           <dt>Chi scrive</dt><dd>${esc(CHI_RICHIESTA[r.chi] ?? r.chi ?? '–')}</dd>
           ${r.prova ? `<dt>Note</dt><dd>${esc(r.prova)}</dd>` : ''}
@@ -860,90 +943,109 @@ async function inattivi() {
   }, { classeBody: 'senza-tab' });
 }
 
-/* ---------- anteprima del nuovo Indice Cloro ---------- */
+/* ---------- dati degli atleti e delle squadre ---------- */
+
+/** Scarica un oggetto come file JSON (sul telefono e sul computer). */
+function scaricaJson(nome, dati) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(dati, null, 2)], { type: 'application/json' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: nome });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
 
 /**
- * Le squadre del Lazio con il nuovo Indice Cloro, prima che vada online (privato/anteprimaIndice, lo scrive il
- * workflow "Indice Cloro"): della stagione e di sempre, con l'indice di oggi accanto. Solo per l'admin.
+ * Admin → Dati: i dati interni di un atleta (chiave, scheda di tutta Italia, scheda del Lazio, storico) o di
+ * una squadra (tutte le stagioni e il riassunto), da guardare e scaricare in JSON. Solo lettura.
  */
-async function indice() {
-  caricamento('Carico l\'anteprima dell\'indice…');
-  const x = await api.leggiAnteprimaIndice?.();
-  if (!qui()) return;
-  const agg = x?.agg?.toDate ? x.agg.toDate() : x?.agg ? new Date(x.agg) : null;
-  // A destra: l'indice di sempre che l'app mostra adesso (media delle stagioni), o quello di prima del cambio.
-  const etichetta = x?.confronto === 'media delle stagioni' ? 'ora' : 'prima';
-  const elenco = (righe) => {
-    let pos = 0;
-    return `<ol class="classifica" style="margin-top:8px">${righe.map((r) => {
-      if (r.completo) pos++;
-      const dettaglio = r.stagioni != null
-        ? (r.completo ? `${r.stagioni} ${r.stagioni === 1 ? 'stagione piena' : 'stagioni piene'}${r.inCorso ? ' · stagione in corso' : ''}` : '')
-        : (r.gare ?? '').split(' ').filter(Boolean).map((c) => nomeGara(c, { breve: true })).join(', ');
-      return `
-      <li>
-        <span class="pos">${r.completo ? `<b>${pos}</b>` : '<b>–</b>'}</span>
-        <span class="chi"><b>${esc(r.n)}</b><small>${esc([r.y, r.sx, dettaglio].filter(Boolean).join(' · '))}${r.completo ? '' : '<br>Non ha le gare minime per entrare in classifica'}</small></span>
-        <span class="quanto"><b>${r.valore}</b>${r.vecchio !== undefined ? `<small>${etichetta} ${r.vecchio ?? '–'}</small>` : ''}</span>
-      </li>`;
-    }).join('')}</ol>`;
-  };
-  disegna(pagina('indice', !x ? '<p class="nota">L\'anteprima non c\'è ancora: la scrive il workflow "Indice Cloro".</p>' : `
-    <p class="intro">Anteprima dell'Indice Cloro sulle squadre del Lazio, solo per te. "Di sempre": per ogni gara il punteggio più alto di tutti gli anni da Categoria con la squadra, poi 50/30/20. Per ogni squadra i primi 20 e, in fondo, qualcuno senza le gare minime (le squadre chieste apposta, per intero).${(x.squadre ?? []).some((sq) => sq.sempre.righe.some((r) => r.vecchio !== undefined)) ? ` A destra, "${etichetta}" è ${etichetta === 'ora' ? 'l\'indice di sempre che l\'app mostra adesso (media delle stagioni)' : 'l\'indice di prima del cambio'}.` : ''}${agg ? ` Calcolata ${esc(quando(agg))}.` : ''}</p>
-    ${(x.squadre ?? []).map((sq, i) => `
-      <section class="sezione">
-        <div class="sezione-testa"><h2 class="sezione-titolo">${esc(sq.n)}</h2>${sq.intera ? '<span class="nota">per intero</span>' : ''}</div>
-        <h3 class="sezione-titolo" style="font-size:15px">Della stagione ${esc(nomeStagione(sq.stagione.st))}</h3>
-        <p class="nota">${sq.stagione.atleti} atleti di Categoria, ${sq.stagione.senzaMinimo} senza le gare minime.</p>
-        ${elenco(sq.stagione.righe)}
-        <h3 class="sezione-titolo" style="font-size:15px;margin-top:14px">Di sempre</h3>
-        <p class="nota">${sq.sempre.atleti} atleti, ${sq.sempre.senzaMinimo} senza le gare minime.</p>
-        ${sq.intera ? `
-        <div class="confronta-lista" data-confronta="${i}">
-          <label class="campo">Confronta con una lista fatta a mano (una riga per atleta: nome e indice di sempre)
-            <textarea rows="5" placeholder="Rossi Mario 612"></textarea>
-          </label>
-          <button type="button" class="bottone bottone-piccolo">Confronta</button>
-          <div class="nota" data-esito-confronto></div>
-        </div>` : ''}
-        ${elenco(sq.sempre.righe)}
-      </section>`).join('')}`), (el) => {
-    el.querySelectorAll('[data-confronta]').forEach((box) => {
-      box.querySelector('button').addEventListener('click', () => {
-        const sq = x.squadre[Number(box.dataset.confronta)];
-        box.querySelector('[data-esito-confronto]').innerHTML = confrontaLista(box.querySelector('textarea').value, sq.sempre.righe);
-      });
+async function dati() {
+  const k = parametriHash().get('k');
+  const sq = parametriHash().get('sq');
+  if (k || sq) return datiDettaglio({ k, sq });
+  disegna(pagina('dati', `
+    <p class="intro">Cerca un atleta o una squadra: vedi la chiave e i dati salvati, e li scarichi in JSON. Solo lettura, niente si cambia da qui.</p>
+    <label class="cerca"><input type="search" data-cerca-dati placeholder="Nome e cognome, o nome della squadra" autocomplete="off" aria-label="Cerca un atleta o una squadra"></label>
+    <div data-esiti-dati></div>`), (el) => {
+    const input = el.querySelector('[data-cerca-dati]');
+    const box = el.querySelector('[data-esiti-dati]');
+    let giro = 0;
+    let attesa;
+    input.addEventListener('input', () => {
+      clearTimeout(attesa);
+      attesa = setTimeout(async () => {
+        const n = ++giro;
+        const testo = input.value.trim();
+        if (testo.length < 3) {
+          box.innerHTML = '';
+          return;
+        }
+        box.innerHTML = '<p class="caricamento">Cerco…</p>';
+        const [atleti, squadre] = await Promise.all([cerca(testo).catch(() => []), cercaSquadre(testo).catch(() => [])]);
+        if (n !== giro) return;
+        box.innerHTML = atleti.length || squadre.length ? `<ul class="elenco risultati-ricerca">
+          ${atleti.map((a) => `<li><a href="#/admin?sez=dati&k=${encodeURIComponent(a.k)}"><b>${esc(a.n)}</b><small>${esc([a.y, a.s, a.k].filter(Boolean).join(' · '))}</small></a></li>`).join('')}
+          ${squadre.map((x) => `<li><a href="#/admin?sez=dati&sq=${encodeURIComponent(x.id)}"><b>${esc(x.n)}</b><small>${esc(`Squadra · ${x.id}`)}</small></a></li>`).join('')}
+        </ul>` : '<p class="nota">Nessun risultato.</p>';
+      }, 250);
     });
+    input.focus();
   }, { classeBody: 'senza-tab' });
 }
 
-/** Chiave di un nome che non dipende dall'ordine (Nome Cognome o Cognome Nome), dagli accenti e dalla punteggiatura. */
-const chiaveNome = (t) => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z ]/g, ' ')
-  .split(/\s+/).filter((p) => p.length > 1).sort().join(' ');
-
-/** Confronto tra una lista incollata ("nome … numero" per riga) e l'indice di sempre calcolato: differenze atleta per atleta. */
-function confrontaLista(testo, righe) {
-  const calcolati = new Map(righe.map((r) => [chiaveNome(r.n), r]));
-  const coppie = [];
-  const mancanti = [];
-  for (const linea of String(testo).split('\n').map((l) => l.trim()).filter(Boolean)) {
-    // L'indice è l'ultimo numero tra 50 e 1500 (così anni di nascita e posizioni non contano).
-    const numeri = (linea.match(/\d+/g) ?? []).map(Number).filter((n) => n >= 50 && n <= 1500);
-    const valore = numeri[numeri.length - 1];
-    const nome = linea.replace(/\d+/g, ' ');
-    const r = calcolati.get(chiaveNome(nome));
-    if (r && valore != null) coppie.push({ n: r.n, mano: valore, app: r.valore, d: r.valore - valore });
-    else mancanti.push(linea);
-  }
-  if (!coppie.length) return 'Nessun atleta trovato: controlla che ci siano nome, cognome e numero su ogni riga.';
-  const assoluti = coppie.map((c) => Math.abs(c.d));
-  const media = assoluti.reduce((a, b) => a + b, 0) / assoluti.length;
-  const entro = (n) => assoluti.filter((d) => d <= n).length;
-  const peggiori = [...coppie].sort((a, b) => Math.abs(b.d) - Math.abs(a.d)).slice(0, 10);
-  return `<p><b>${coppie.length} atleti confrontati</b>: differenza media ${media.toLocaleString('it-IT', { maximumFractionDigits: 1 })} punti, massima ${Math.max(...assoluti)}; entro 5 punti ${entro(5)}, entro 10 punti ${entro(10)}.</p>
-    <p>Le differenze più grandi (app − lista):</p>
-    <ul>${peggiori.map((c) => `<li>${esc(c.n)}: lista ${c.mano}, app ${c.app} (${c.d > 0 ? '+' : ''}${c.d})</li>`).join('')}</ul>
-    ${mancanti.length ? `<p>Non trovati nell'app (${mancanti.length}): ${esc(mancanti.slice(0, 15).join(' · '))}${mancanti.length > 15 ? ' …' : ''}</p>` : ''}`;
+async function datiDettaglio({ k, sq }) {
+  caricamento('Leggo i dati…');
+  const percorsi = k
+    ? { rtdb: [`a/${k}`, `st/${k}`], firestore: [`atleti/${k}`] }
+    : { rtdb: [`sqx/${sq}`, `sqs/${sq}`], firestore: [] };
+  const x = await api.datiGrezzi(percorsi);
+  if (!qui()) return;
+  const italia = k ? x.rtdb[`a/${k}`] : null;
+  const lazio = k ? x.firestore[`atleti/${k}`] : null;
+  const storico = k ? x.rtdb[`st/${k}`] : null;
+  const riassunto = sq ? x.rtdb[`sqx/${sq}`] : null;
+  const stagioniSq = sq ? Object.keys(x.rtdb[`sqs/${sq}`] ?? {}).filter((s) => /^s\d{4}$/.test(s)).sort() : [];
+  const [n, y, sx] = String(italia?.i ?? '').split('|');
+  const stagioni = italia ? Object.keys(italia).filter((s) => /^s\d{4}$/.test(s)).sort() : [];
+  const tempi = stagioni.reduce((t, s) => t + String(italia[s]).split('~').length - 1, 0);
+  const pagine = (o) => Math.round(JSON.stringify(o ?? null).length / 1024);
+  const nome = k ? `atleta-${k}.json` : `squadra-${sq}.json`;
+  const tutto = k ? { chiave: k, ...x } : { squadra: sq, ...x };
+  const voci = k ? [
+    ['Chiave', k],
+    ['Nome, anno, sesso', [n || lazio?.n, y || lazio?.y, sx || lazio?.sx].filter(Boolean).join(' · ') || '–'],
+    ['Tutta Italia (a/)', italia ? `${stagioni.length} stagioni (${stagioni[0]?.slice(1) ?? ''}–${stagioni[stagioni.length - 1]?.slice(1) ?? ''}), ${tempi} tempi, ${pagine(italia)} KB` : 'nessun dato'],
+    ['Scheda del Lazio (atleti/)', lazio ? `${(lazio.r ?? []).length} tempi${lazio.s ? ` · ${lazio.s}` : ''}, ${pagine(lazio)} KB` : 'nessun dato'],
+    ['Storico gara per gara (st/)', storico ? `${Object.values(storico.g ?? {}).reduce((t, g) => t + String(g).split('~').length, 0)} gare, ${pagine(storico)} KB` : 'nessun dato (c\'è solo per gli atleti seguiti)'],
+  ] : [
+    ['Chiave', sq],
+    ['Nome', riassunto?.n ?? '–'],
+    ['Stagioni (sqs/)', stagioniSq.length ? `${stagioniSq.length} (${stagioniSq[0].slice(1)}–${stagioniSq[stagioniSq.length - 1].slice(1)}), ${pagine(x.rtdb[`sqs/${sq}`])} KB` : 'nessun dato'],
+    ['Riassunto (sqx/)', riassunto ? `${String(riassunto.m ?? '').split('~').filter(Boolean).length} componenti, ${pagine(riassunto)} KB` : 'nessun dato'],
+  ];
+  disegna(pagina('dati', `
+    <p><a href="#/admin?sez=dati">← Cerca un altro</a></p>
+    <section class="sezione">
+      <div class="sezione-testa"><h2 class="sezione-titolo">${esc(k ? (n || lazio?.n || k) : (riassunto?.n ?? sq))}</h2></div>
+      <ul class="elenco elenco-admin">${voci.map(([t, v]) => `<li class="scheda"><b>${esc(t)}</b><span>${esc(v)}</span></li>`).join('')}</ul>
+      <div class="riga-lavoro" style="margin-top:12px">
+        <button class="bottone bottone-piccolo" data-scarica>Scarica JSON (${pagine(tutto)} KB)</button>
+        <button class="bottone bottone-secondario bottone-piccolo" data-copia>Copia la chiave</button>
+        ${k ? `<a class="bottone bottone-secondario bottone-piccolo" href="#/atleta/${encodeURIComponent(k)}">Apri la scheda</a>` : `<a class="bottone bottone-secondario bottone-piccolo" href="#/squadra/${encodeURIComponent(sq)}">Apri la squadra</a>`}
+      </div>
+      <details style="margin-top:12px"><summary>Vedi i dati</summary><pre class="dati-grezzi">${esc(JSON.stringify(tutto, null, 2).slice(0, 200_000))}</pre></details>
+    </section>`), (el) => {
+    el.querySelector('[data-scarica]').addEventListener('click', () => scaricaJson(nome, tutto));
+    el.querySelector('[data-copia]').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(k ?? sq);
+        avviso('Chiave copiata.');
+      } catch {
+        avviso(k ?? sq);
+      }
+    });
+  }, { classeBody: 'senza-tab' });
+  return null;
 }
 
 /* ---------- utenti ---------- */
@@ -960,7 +1062,7 @@ async function utenti() {
       <div class="cifra"><b>${elenco.length}</b><small>Iscritti</small></div>
       <div class="cifra"><b>${conPush}</b><small>Con notifiche</small></div>
       <div class="cifra"><b>${seguiti}</b><small>Atleti seguiti</small></div>
-      <div class="cifra"><b>${settimana}</b><small>Attivi in 7 giorni</small></div>
+      <div class="cifra"><b>${settimana}</b><small>Hanno cambiato qualcosa in 7 giorni</small></div>
     </div>
     <p class="nota" style="margin:10px 0">Per la privacy qui non ci sono email né nomi: solo i numeri di ogni account.</p>
     <div class="tabella-scorre">

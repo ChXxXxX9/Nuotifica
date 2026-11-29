@@ -198,11 +198,15 @@ export const ICONE = {
 export const tessera = (classe = '') => `<span class="tessera ${classe}" aria-hidden="true">Cl</span>`;
 
 /** Barra in alto: logo (o tasto indietro) e azioni a destra. */
+/** Finché Cloro è in prova: l'etichetta "beta" accanto al logo (togliere quando diventa ufficiale). */
+export const BETA = true;
+const ETICHETTA_BETA = BETA ? '<span class="etichetta-beta" title="Versione beta: accesso anticipato">beta</span>' : '';
+
 export function barraTop({ indietro = false, titolo = '', azioni = '' } = {}) {
   const sinistra = indietro
     ? `<button class="tasto-icona" data-azione="indietro" aria-label="Indietro">${ICONE.indietro}</button>
        ${titolo ? `<span class="titolo-barra">${esc(titolo)}</span>` : '<span class="spazio"></span>'}`
-    : `<a class="logo" href="#/" aria-label="Cloro, vai a Per te">${tessera()}<span class="logo-parola">cloro</span></a><span class="spazio"></span>`;
+    : `<a class="logo" href="#/" aria-label="Cloro, vai a Per te">${tessera()}<span class="logo-parola">cloro</span></a>${ETICHETTA_BETA}<span class="spazio"></span>`;
   return `
     ${modoDemo ? `<p class="striscia-demo">Anteprima con dati di esempio${configurato ? '' : ': Firebase non collegato'}</p>` : ''}
     <header class="barra-top">${sinistra}${azioni}</header>`;

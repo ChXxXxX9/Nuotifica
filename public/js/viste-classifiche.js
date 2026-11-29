@@ -421,7 +421,7 @@ export async function vistaLimiti() {
       <main class="pagina">
         <h1 class="titolo-pagina">Classifiche</h1>
         ${menuClassifiche('limiti')}
-        <p class="intro">Scegli quali tempi limite seguire: nella scheda dei tuoi atleti vedi quanto manca, e quando ne prendono uno ti arriva la notifica.</p>
+        <p class="intro">I tempi limite pubblicati: aprili per vedere i tempi, chi li ha già presi (nel Lazio o in Italia) e quanto manca ai tuoi atleti. Scegli quali seguire: nella scheda dei tuoi atleti vedi quanto manca, e quando ne prendono uno ti arriva la notifica.</p>
         ${limiti.length ? `<ul class="elenco elenco-limiti">${limiti.map((l) => `
           <li class="scheda limite-voce">
             <a href="#/limiti/${encodeURIComponent(l.id)}">
@@ -450,6 +450,22 @@ export async function vistaLimiti() {
   ridisegna();
 }
 
+/** Il tempo limite che vale per un atleta in una gara (il più preciso: anno, poi categoria, poi "tutti"): la sua colonna. */
+function colonnaLimite(l, codice, sx, y) {
+  const cod = codici(y, sx, l.st);
+  return [...[...cod].reverse(), '*'].find((c) => l.t?.[`${codice}|${sx}|${c}`]) ?? null;
+}
+
+/**
+ * Chi ha preso un tempo limite (una cella della tabella: gara, sesso, colonna), nel Lazio o in Italia, dalle
+ * graduatorie della stagione del set. Tiene solo chi ha quel tempo come suo limite (stessa colonna).
+ */
+export function qualificati(righe, l, { c, sx, cat }) {
+  const lim = l.t?.[`${c}|${sx}|${cat}`];
+  if (!lim) return [];
+  return righe.filter((r) => r.valore && r.valore <= lim && colonnaLimite(l, c, sx, r.y) === cat);
+}
+
 export async function vistaLimite(id) {
   const qui = () => percorso() === `limiti/${id}`;
   caricamento('Apro i tempi limite…', { tab: 'classifiche' });
@@ -472,10 +488,115 @@ export async function vistaLimite(id) {
     .sort((a, b) => ORDINE_CODICI.indexOf(a) - ORDINE_CODICI.indexOf(b));
   const gare = [...new Set(chiavi.map((c) => c[0]))].sort((a, b) => GARE.indexOf(a) - GARE.indexOf(b));
   let sx = categorieDi('M').length ? 'M' : 'F';
+  // Il tempo scelto nella tabella e dove guardare chi l'ha preso.
+  let scelto = null;
+  let dove = 'lazio';
+  let q = { stato: 'nessuno', righe: [] };
+  let attesa = null;
 
   // I tuoi atleti: quanto manca a ciascuno.
   const seguiti = stato.profilo?.seguiti ?? [];
+  const seguitiSet = new Set(seguiti);
   let schede = [];
+
+  const idClassifica = () => {
+    if (dove === 'it') return `${l.st}-${l.vasca}-${scelto.c}-${sx}-it-tutte`;
+    return Number(l.st) >= PRIMA_NOTTE ? `${l.st}-${l.vasca}-${scelto.c}-${sx}` : `${l.st}-${l.vasca}-${scelto.c}-${sx}-${LAZIO}-tutte`;
+  };
+  const caricaQualificati = async () => {
+    clearTimeout(attesa);
+    if (!scelto) return;
+    const idDoc = idClassifica();
+    const suRichiesta = idDoc.split('-').length === 6;
+    q = { stato: 'carico', righe: [] };
+    ridisegna(true);
+    let doc = null;
+    try {
+      doc = await leggiClassifica(idDoc);
+    } catch (err) {
+      if (!qui() || idDoc !== idClassifica()) return;
+      q = { stato: 'errore', righe: [], errore: err.message };
+      ridisegna(true);
+      return;
+    }
+    if (!qui() || idDoc !== idClassifica()) return;
+    const data = doc?.agg?.toDate ? doc.agg.toDate() : doc?.agg ? new Date(doc.agg) : null;
+    const vecchia = doc && String(l.st) === stagioneCorrente() && Date.now() - (data?.getTime() ?? 0) > ORE_VALIDITA * 3_600_000;
+    if (suRichiesta && (!doc || doc.errore || vecchia)) {
+      // Italia (o stagioni vecchie del Lazio): la classifica si prepara su richiesta, in un minuto o due.
+      api.chiediClassifica({
+        st: l.st, v: l.vasca, c: scelto.c, sx, reg: dove === 'it' ? 'it' : LAZIO, cat: 'tutte',
+      }).catch(() => {});
+      const inizio = Date.now();
+      const controlla = async () => {
+        if (!qui() || idDoc !== idClassifica()) return;
+        const nuovo = await api.leggiClassificaRete(idDoc).catch(() => null);
+        const quando = nuovo?.agg?.toDate ? nuovo.agg.toDate() : nuovo?.agg ? new Date(nuovo.agg) : null;
+        if (nuovo && !nuovo.errore && (quando?.getTime() ?? 0) > (data?.getTime() ?? 0)) {
+          stato.cache.set(`classifica:${idDoc}`, { valore: nuovo, quando: Date.now() });
+          q = { stato: 'pronto', righe: qualificati(righeClassifica(nuovo), l, { ...scelto, sx }), agg: quando };
+          ridisegna(true);
+          return;
+        }
+        if (Date.now() - inizio < 6 * 60_000) attesa = setTimeout(controlla, 8000);
+        else {
+          q = { ...q, stato: doc && !doc.errore ? 'pronto' : 'lenta' };
+          ridisegna(true);
+        }
+      };
+      attesa = setTimeout(controlla, 8000);
+      if (!doc || doc.errore) {
+        q = { stato: 'preparo', righe: [] };
+        ridisegna(true);
+        return;
+      }
+    }
+    q = {
+      stato: doc ? 'pronto' : 'manca', righe: doc ? qualificati(righeClassifica(doc), l, { ...scelto, sx }) : [], agg: data,
+    };
+    ridisegna(true);
+  };
+
+  const sezioneQualificati = () => {
+    if (!scelto) return '<p class="nota" style="margin-top:8px">Tocca un tempo nella tabella per vedere chi l\'ha preso, nel Lazio o in Italia.</p>';
+    const lim = l.t[`${scelto.c}|${sx}|${scelto.cat}`];
+    const nomeCol = scelto.cat === '*' ? 'tutte le categorie' : nomeCodice(scelto.cat, sx);
+    const miei = schede.filter((a) => a && a.sx === sx && colonnaLimite(l, scelto.c, sx, a.y) === scelto.cat).map((a) => {
+      const sb = migliore(a.r ?? [], scelto.c, l.vasca, l.st);
+      return { a, sb, esito: sb ? rispettoAlLimite(sb.t, lim) : null };
+    });
+    let pos = 0;
+    let ultimo = null;
+    const righe = q.righe.map((r, i) => {
+      if (r.valore !== ultimo) pos = i + 1;
+      ultimo = r.valore;
+      return `
+        <li class="${seguitiSet.has(r.k) ? 'seguito' : ''}"><a href="#/atleta/${encodeURIComponent(r.k)}">
+          <span class="pos"><b>${pos}</b></span>
+          <span class="chi"><b>${esc(r.n)}</b><small>${esc([r.y, r.s].filter(Boolean).join(' · '))}</small></span>
+          <span class="quanto"><b>${esc(tempo(r.valore))}</b><small>${esc([r.d ? giorno(r.d) : '', etichettaTipo(r.tp)].filter(Boolean).join(' · '))}</small></span>
+        </a></li>`;
+    }).join('');
+    return `
+      <section class="sezione qualificati" data-qualificati>
+        <div class="sezione-testa"><h2 class="sezione-titolo">Chi l'ha preso</h2><span class="nota">${esc(nomeGara(scelto.c, { breve: true }))} · ${esc(nomeCol)} · ${esc(tempo(lim))}</span></div>
+        <div class="segmenti" role="tablist" aria-label="Dove">
+          <button class="segmento" role="tab" data-dove="lazio" aria-selected="${dove === 'lazio'}">Lazio</button>
+          <button class="segmento" role="tab" data-dove="it" aria-selected="${dove === 'it'}">Italia</button>
+        </div>
+        ${miei.length ? `<ul class="limiti-atleta" style="margin-top:10px">${miei.map(({ a, sb, esito }) => `
+          <li class="esito-${esito?.tipo ?? 'manca'}"><span><a href="#/atleta/${encodeURIComponent(a.k)}">${esc(a.n)}</a></span><b>${sb ? esc(tempo(sb.t)) : '–'}</b><small>${!sb ? 'nessun tempo in stagione' : esito.tipo === 'preso' ? 'preso ✓' : `manca ${esc(differenza(esito.diff).replace('+', ''))}`}</small></li>`).join('')}</ul>` : ''}
+        ${q.stato === 'carico' ? '<p class="caricamento">Carico la graduatoria…</p>'
+    : q.stato === 'preparo' ? `<p class="avviso-preparazione">Sto preparando la graduatoria ${dove === 'it' ? 'nazionale' : 'del Lazio'} di questa gara: di solito è pronta in un minuto o due, puoi restare qui.</p>`
+      : q.stato === 'lenta' ? '<p class="nota">La graduatoria ci sta mettendo più del solito: riprova tra qualche minuto.</p>'
+        : q.stato === 'errore' ? `<p class="errore">${esc(q.errore ?? 'Graduatoria non disponibile adesso.')}</p>`
+          : q.stato === 'manca' ? '<p class="nota">La graduatoria di questa stagione non c\'è ancora: si carica di notte.</p>'
+            : q.righe.length ? `<p class="nota" style="margin-top:10px">${q.righe.length} ${q.righe.length === 1 ? 'atleta' : 'atleti'} ${dove === 'it' ? 'in Italia' : 'nel Lazio'} con un tempo uguale o migliore nella stagione ${esc(nomeStagione(l.st))}, vasca da ${l.vasca} m${q.agg ? ` (graduatorie aggiornate ${esc(quando(q.agg))})` : ''}.</p>
+              <ol class="classifica">${righe}</ol>`
+              : `<p class="nota" style="margin-top:10px">Ancora nessuno ${dove === 'it' ? 'in Italia' : 'nel Lazio'} sotto questo tempo nella stagione ${esc(nomeStagione(l.st))}. Le graduatorie arrivano uno o due giorni dopo la gara.</p>`}
+      </section>`;
+  };
+
   const ridisegna = (aggiornamento = false) => {
     const cats = categorieDi(sx);
     const righeAtleti = schede.filter((a) => a && a.sx === sx).map((a) => {
@@ -512,16 +633,33 @@ export async function vistaLimite(id) {
             <table class="tabella-limiti">
               <thead><tr><th>Gara</th>${cats.map((c) => `<th>${esc(nomeCodice(c, sx))}</th>`).join('')}</tr></thead>
               <tbody>${gare.filter((c) => cats.some((cat) => l.t[`${c}|${sx}|${cat}`])).map((c) => `
-                <tr><th>${esc(nomeGara(c, { breve: true }))}</th>${cats.map((cat) => `<td>${l.t[`${c}|${sx}|${cat}`] ? esc(tempo(l.t[`${c}|${sx}|${cat}`])) : '–'}</td>`).join('')}</tr>`).join('')}
+                <tr><th>${esc(nomeGara(c, { breve: true }))}</th>${cats.map((cat) => {
+    const t = l.t[`${c}|${sx}|${cat}`];
+    const attivo = scelto && scelto.c === c && scelto.cat === cat;
+    return `<td>${t ? `<button type="button" class="tempo-limite" data-q="${esc(c)}|${esc(cat)}" aria-pressed="${attivo}">${esc(tempo(t))}</button>` : '–'}</td>`;
+  }).join('')}</tr>`).join('')}
               </tbody>
             </table>
           </div>
+          ${sezioneQualificati()}
         </section>
       </main>
       ${tabBar('classifiche')}`, (el) => {
       el.querySelectorAll('[data-sx]').forEach((b) => b.addEventListener('click', () => {
         sx = b.dataset.sx;
+        scelto = null;
+        q = { stato: 'nessuno', righe: [] };
+        clearTimeout(attesa);
         ridisegna(true);
+      }));
+      el.querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', () => {
+        const [c, cat] = b.dataset.q.split('|');
+        scelto = { c, cat };
+        caricaQualificati().then(() => el.querySelector('[data-qualificati]')?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+      }));
+      el.querySelectorAll('[data-dove]').forEach((b) => b.addEventListener('click', () => {
+        dove = b.dataset.dove;
+        caricaQualificati();
       }));
     }, { aggiornamento });
   };

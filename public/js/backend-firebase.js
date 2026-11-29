@@ -591,8 +591,16 @@ export async function creaBackendFirebase(config) {
     datiAdmin: () => avvolgi(async () => {
       const conta = (rif) => F.getCountFromServer(rif).then((r) => r.data().count).catch(() => null);
       const meta = (id) => F.getDoc(F.doc(db, 'meta', id)).then((x) => (x.exists() ? x.data() : {})).catch(() => ({}));
-      const [utenti, atleti, consigli, annunci, statoSnap, budgetSnap, grad, budgetGrad, testi, lavori, squadre] = await Promise.all([
-        conta(F.collection(db, 'users')),
+      // Nuovi iscritti (users.creato): oggi, ultimi 7 e 30 giorni, e settimana per settimana (da lunedì) per 8 settimane.
+      const utentiRif = F.collection(db, 'users');
+      const contaDa = (da, a = null) => conta(F.query(utentiRif, F.where('creato', '>=', da), ...(a ? [F.where('creato', '<', a)] : [])));
+      const ora = new Date();
+      const mezzanotte = new Date(ora.getFullYear(), ora.getMonth(), ora.getDate());
+      const lunedi = new Date(mezzanotte.getTime() - ((mezzanotte.getDay() + 6) % 7) * 86_400_000);
+      const settimane = Array.from({ length: 8 }, (_, i) => new Date(lunedi.getTime() - i * 7 * 86_400_000));
+      const [utenti, schedeLazio, consigli, annunci, statoSnap, budgetSnap, grad, budgetGrad, testi, lavori, live, sentinella, conteggi,
+        oggiN, setteN, trentaN, ...perSettimana] = await Promise.all([
+        conta(utentiRif),
         conta(F.collection(db, 'atleti')),
         F.getDocs(F.query(F.collection(db, 'consigli'), F.orderBy('creato', 'desc'), F.limit(100))),
         F.getDocs(F.query(F.collection(db, 'annunci'), F.orderBy('creato', 'desc'), F.limit(5))),
@@ -602,14 +610,30 @@ export async function creaBackendFirebase(config) {
         meta('budget-grad'),
         meta('testi'),
         F.getDocs(F.query(F.collection(db, 'lavori'), F.orderBy('creato', 'desc'), F.limit(15))).catch(() => null),
-        conta(F.collection(db, 'squadre')),
+        meta('live'),
+        meta('sentinella'),
+        meta('conteggi'),
+        contaDa(mezzanotte),
+        contaDa(new Date(ora.getTime() - 7 * 86_400_000)),
+        contaDa(new Date(ora.getTime() - 30 * 86_400_000)),
+        ...settimane.map((da, i) => contaDa(da, i ? settimane[i - 1] : null)),
       ]);
       const s = statoSnap.exists() ? statoSnap.data() : {};
+      // Ultima lettura dei risultati in diretta (la sede letta più di recente).
+      const letture = Object.values(live.sedi ?? {}).map((x) => x.letto).filter(Boolean).sort();
       return {
         utenti,
-        atleti,
-        squadre,
-        graduatorie: grad.fatte ?? {},
+        schedeLazio,
+        conteggi: { ...conteggi, quando: comeData(conteggi.quando) },
+        nuovi: {
+          oggi: oggiN, sette: setteN, trenta: trentaN, settimane: settimane.map((da, i) => ({ da, n: perSettimana[i] })),
+        },
+        diretta: {
+          elenco: live.elenco ? { ...live.elenco, dal: comeData(live.elenco.dal) } : null,
+          ultimaLettura: letture.length ? new Date(letture[letture.length - 1]) : null,
+        },
+        sentinella,
+        graduatorie: { fatte: grad.fatte ?? {}, rtdb: grad.rtdb ?? {} },
         budgetGrad,
         testi: Object.keys(testi.fatti ?? {}).length,
         lavori: lavori?.docs.map((d) => ({ id: d.id, ...d.data(), creato: comeData(d.data().creato) })) ?? [],
@@ -652,10 +676,25 @@ export async function creaBackendFirebase(config) {
       return snap.exists() ? snap.data() : { h: [], r: [] };
     }),
 
-    /** Solo admin: anteprima del nuovo Indice Cloro sulle squadre del Lazio (privato/anteprimaIndice). */
-    leggiAnteprimaIndice: () => avvolgi(async () => {
-      const snap = await F.getDoc(F.doc(db, 'privato', 'anteprimaIndice'));
-      return snap.exists() ? snap.data() : null;
+    /**
+     * Solo admin: i dati così come sono salvati, per guardarli o scaricarli (Admin → Dati). `rtdb` e `firestore`:
+     * elenchi di percorsi. Le date di Firestore diventano testo ISO. Niente copie sul telefono.
+     */
+    datiGrezzi: ({ rtdb = [], firestore = [] }) => avvolgi(async () => {
+      const semplice = (v) => {
+        if (v?.toDate) return v.toDate().toISOString();
+        if (Array.isArray(v)) return v.map(semplice);
+        if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, semplice(x)]));
+        return v;
+      };
+      const [r, f] = await Promise.all([
+        Promise.all(rtdb.map((x) => leggiRtdb(x).catch(() => null))),
+        Promise.all(firestore.map((x) => F.getDoc(F.doc(db, ...x.split('/'))).then((d) => (d.exists() ? semplice(d.data()) : null)).catch(() => null))),
+      ]);
+      return {
+        rtdb: Object.fromEntries(rtdb.map((x, i) => [x, r[i]])),
+        firestore: Object.fromEntries(firestore.map((x, i) => [x, f[i]])),
+      };
     }),
 
     /** Solo admin: privato/nascosti, privato/inAttesa, privato/soloRisultati ({ chiave: { n, il } }). */
