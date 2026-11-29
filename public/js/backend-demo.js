@@ -122,6 +122,30 @@ const limiti = [{
 }];
 
 /** Riferimenti inventati del nuovo Indice Cloro per l'anteprima: bonus età che cala fino ai 19 anni, nessun'altra correzione. */
+// Record di esempio (nomi inventati): un record italiano di un atleta di Cloro (con l'etichetta sulla sua scheda),
+// un tempo da record in attesa in una gara, record stranieri senza scheda, un atleta nascosto e una staffetta.
+function recordDemo() {
+  const oggiIso = new Date().toISOString().slice(0, 10);
+  const fa5 = new Date(Date.now() - 20 * 86_400_000).toISOString().slice(0, 10);
+  const r = (x) => ({ id: `${x.tipo}-${x.cat}-${x.v}-${x.sx}-${x.c}`, visto: fa5, ...x });
+  return {
+    r: [
+      r({ tipo: 'italiano', cat: 'assoluti', v: 25, sx: 'F', c: '100DO', t: 60540, d: '2026-10-31', l: 'Roma', n: 'Elena Testa', s: 'Delfini Tiburtina', k: 'testa-elena-2001', visto: oggiIso }),
+      r({ tipo: 'italiano', cat: 'assoluti', v: 25, sx: 'F', c: '50SL', t: 23810, d: '2024-12-11', l: 'Budapest', n: 'Atleta nascosto', nascosto: true }),
+      r({ tipo: 'italiano', cat: 'assoluti', v: 25, sx: 'F', c: '200SL', t: 112480, d: '2023-12-07', l: 'Otopeni', n: 'Giulia Esempio' }),
+      r({ tipo: 'italiano', cat: 'assoluti', v: 25, sx: 'F', c: '1500SL', t: 958200, d: '2022-11-20', l: 'Riccione', n: 'Sara Prova' }),
+      r({ tipo: 'italiano', cat: 'assoluti', v: 25, sx: 'F', c: '4x50SL', t: 95120, d: '2023-12-10', l: 'Otopeni', n: 'Italia', st: true }),
+      r({ tipo: 'mondiale', cat: 'assoluti', v: 25, sx: 'F', c: '100DO', t: 54020, d: '2022-12-17', l: 'Melbourne', n: 'Kate Inventata', naz: 'AUS' }),
+      r({ tipo: 'mondiale', cat: 'assoluti', v: 50, sx: 'M', c: '100SL', t: 46400, d: '2024-07-31', l: 'Parigi', n: 'Wang Prova', naz: 'CHN' }),
+      r({ tipo: 'europeo', cat: 'assoluti', v: 50, sx: 'M', c: '200MI', t: 114060, d: '2024-08-02', l: 'Parigi', n: 'Luc Esempio', naz: 'FRA' }),
+      r({ tipo: 'italiano', cat: 'ragazzi', v: 50, sx: 'M', c: '100DO', t: 55120, d: '2025-03-28', l: 'Riccione', n: 'Mario Prova', s: 'Nuoto Club' }),
+    ],
+    attesa: [
+      { id: 'italiano-assoluti-25-F-1500SL', tipo: 'italiano', cat: 'assoluti', v: 25, sx: 'F', c: '1500SL', t: 974900, d: '2026-10-31', l: 'Roma', n: 'Alice Ferrara', k: 'ferrara-alice-2005', g: 'l20261031-campionato-regionale-assoluto-v-c-2026-8c6401' },
+    ],
+  };
+}
+
 function rifDemo() {
   const oggi = new Date();
   const conclusa = (oggi.getMonth() >= 8 ? oggi.getFullYear() : oggi.getFullYear() - 1) - 1;
@@ -456,6 +480,7 @@ export function creaBackendDemo() {
     async leggiPrivato(nome) { await pausa(60); return { ...(privati[nome] ?? {}) }; },
     async salvaPrivato(nome, atleti) { await pausa(); privati[nome] = { ...atleti }; },
     async leggiLimiti() { await pausa(80); return limiti.map((l) => ({ ...l })); },
+    async leggiRecord() { await pausa(80); return recordDemo(); },
     async leggiLimitiPubblicati() { await pausa(80); return limiti.filter((l) => l.stato !== 'bozza').map((l) => ({ ...l })); },
     async salvaLimite(id, dati) {
       await pausa();

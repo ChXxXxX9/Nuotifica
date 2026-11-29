@@ -853,6 +853,12 @@ export async function creaBackendFirebase(config, { conAccesso = false } = {}) {
       return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     }),
 
+    /** Record in vigore e tempi da record in attesa (sezione Record): un documento solo. */
+    leggiRecord: () => avvolgi(async () => (await leggiVeloce(F.doc(db, 'record', 'attuali'), (snap) => {
+      const d = snap.data();
+      return { r: d.r ?? [], attesa: d.attesa ?? [], aggiornato: comeData(d.aggiornato) };
+    })) ?? { r: [], attesa: [] }),
+
     leggiCategorie: () => avvolgi(async () => (await leggiVeloce(F.doc(db, 'config', 'categorie'), (s) => s.data().regole ?? null)) ?? null),
 
     salvaCategorie: (regole) => avvolgi(() => F.setDoc(F.doc(db, 'config', 'categorie'), { regole, aggiornato: F.serverTimestamp() })),

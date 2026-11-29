@@ -427,7 +427,7 @@ function costruisciElenco(evento, vista, contesto = {}) {
   const righe = [];
   // Etichette dei tempi limite (es. "Italiani") per ogni tempo.
   const lim = (r, b) => etichetteLimiti({
-    t: r.t, c: evento.c, v: contesto.v, sx: contesto.sx, y: r.y, d: b?.d,
+    t: r.t, c: evento.c, v: contesto.v, sx: contesto.sx, y: r.y, d: b?.d, k: r.k,
   });
   const posTot = posizioniClassifica(evento);
   const conTurni = new Set(evento.b.map((b) => b.tu)).size > 1;
@@ -738,7 +738,7 @@ export async function vistaGara(id) {
             const voce = {
               c: ev.c, cat: c.id, catNome: c.nome, t: r.t, x: r.x, b: r.b, d: b.d, batt: nomeBatteria(b, conTurni),
               limiti: etichetteLimiti({
-                t: r.t, c: ev.c, v: gara.vasca, sx: x.sx, y: r.y, d: b.d,
+                t: r.t, c: ev.c, v: gara.vasca, sx: x.sx, y: r.y, d: b.d, k: r.k,
               }),
             };
             if (/x/i.test(ev.c)) {

@@ -5,7 +5,7 @@ import {
 import {
   stato, api, backendCaricato, modoDemo, pocoMovimento, esc, memoria, dispositivo, percorso,
   avviso, mostraErrore, conAttesa, ICONE, tessera, barraTop, tabBar, piede, disegna, caricamento,
-  paginaErrore, conCache, radice, deveInstallare, impostaNascosti, eNascosto, BETA,
+  paginaErrore, conCache, radice, deveInstallare, impostaNascosti, eNascosto, BETA, giaInCache,
 } from './nucleo.js';
 import {
   tempo, nomeGara, periodo, quando, inCorso, iniziali, giorno, oggi, stagioneCorrente,
@@ -30,6 +30,8 @@ import { impostaRegoleCategorie } from './formato.js';
 import { vistaSquadre, vistaSquadra } from './viste-squadre.js';
 import { PAGINE_LEGALI, vistaTestoLegale } from './testi-legali.js';
 import { vistaRichiesta } from './viste-privacy.js';
+import { vistaRecord, recordNuovi } from './viste-record.js';
+import { leggiRecord } from './etichette-limiti.js';
 
 const DATA_TRASLOCO = Date.parse('2026-11-16T00:00:00+01:00');
 // Quando è andato online il nuovo Indice Cloro: chi aveva già un account vede una volta l'avviso "Nuovo Indice Cloro".
@@ -809,6 +811,7 @@ async function vistaPerTe() {
     const voci = [
       ['avvisi', ICONE.campana, 'Avvisi del Comitato', nuovi ? `${nuovi} da vedere` : 'Ammessi, start list, orari'],
       ['limiti', ICONE.cronometro, 'Tempi limite', 'Chi li ha presi e quanto manca'],
+      ['record', ICONE.coppa, 'Record', recordNuovi(giaInCache('record')) ? 'Record nuovi da vedere' : 'Mondiali, europei e italiani'],
       ['classifiche', ICONE.barre, 'Classifiche', 'Graduatorie del Lazio e d\'Italia'],
       ['squadre', ICONE.persone, 'Squadre', 'Atleti, migliori tempi, staffette'],
       ['quanto-vale', ICONE.stella, 'Quanto vale?', 'Punti e posizione di un tempo'],
@@ -818,7 +821,7 @@ async function vistaPerTe() {
       <section class="sezione">
         <div class="sezione-testa"><h2 class="sezione-titolo">Sezioni</h2></div>
         <div class="griglia-sezioni">${voci.map(([id, icona, nome, sotto]) => `
-          <a class="tessera-sezione ${id === 'avvisi' && nuovi ? 'con-novita' : ''}" href="#/${id}">${icona}<b>${esc(nome)}</b><small>${esc(sotto)}</small></a>`).join('')}
+          <a class="tessera-sezione ${(id === 'avvisi' && nuovi) || (id === 'record' && recordNuovi(giaInCache('record'))) ? 'con-novita' : ''}" href="#/${id}">${icona}<b>${esc(nome)}</b><small>${esc(sotto)}</small></a>`).join('')}
         </div>
       </section>`;
   };
@@ -895,6 +898,8 @@ async function vistaPerTe() {
   ]);
   salvaCopia();
   if (!seguitiSubito) quandoLibero(() => seguiti().then(salvaCopia).catch(() => {}), 800);
+  // Record nuovi (riquadro "Record" della Home): quando il telefono è libero, una lettura ogni 10 minuti.
+  quandoLibero(() => leggiRecord().then((d) => { if (recordNuovi(d) && percorso() === '') ridisegna(true); }).catch(() => {}), 1500);
   // Quando il telefono è libero si preparano le schede degli atleti seguiti: aprirle sarà immediato.
   if (!stato.precaricati) {
     stato.precaricati = true;
@@ -1114,6 +1119,7 @@ async function mostra() {
   if (p === 'classifiche') return vistaClassifiche();
   if (p === 'squadre') return vistaSquadre(new URLSearchParams(location.hash.split('?')[1] ?? '').get('q') ?? '');
   if (p === 'limiti') return vistaLimiti();
+  if (p === 'record') return vistaRecord();
   if ((m = p.match(/^limiti\/(.+)$/))) return vistaLimite(decodeURIComponent(m[1]));
   if (p === 'quanto-vale') return vistaQuantoVale();
   if ((m = p.match(/^squadra\/(.+)$/))) return vistaSquadra(decodeURIComponent(m[1]));
