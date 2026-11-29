@@ -17,6 +17,13 @@ const db = creaFirestore(chiama, account.project_id);
 const rtdb = creaRtdb(chiama, await trovaUrlRtdb(chiama, account.project_id));
 await caricaPrivato(db);
 const fonti = leggiFonti(process.env.FONTI_RECORD);
+// Una volta: le liste internazionali della vasca da 25, lette la prima volta con il codice di prima,
+// si tolgono e si rileggono come liste nuove (senza record "nuovi").
+const vecchio = await db.leggi(DOC_RECORD);
+if (vecchio?.r?.length) {
+  const r = vecchio.r.filter((x) => !(Number(x.v) === 25 && x.tipo !== 'italiano'));
+  if (r.length !== vecchio.r.length) await db.aggiorna(DOC_RECORD, { r });
+}
 const esito = await giroRecord({
   db, rtdb, fonti, scarica, invio: null, sito: '', adesso: new Date().toISOString(), eNascosto, forza: true,
   nomiNascosti: [...NASCOSTI.entries()].map(([k, x]) => x?.n || k.replace(/-\d{4}$/, '').replace(/-/g, ' ')),
