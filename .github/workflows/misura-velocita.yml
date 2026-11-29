@@ -34,10 +34,11 @@ jobs:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
           mkdir -p "$RUNNER_TEMP/esiti"
-          node misura/dati.mjs "$RUNNER_TEMP/esiti" > "$RUNNER_TEMP/esiti/dati.txt" 2>&1 || echo "dati: errore (vedi esiti)"
+          node misura/dati.mjs "$RUNNER_TEMP/esiti" > "$RUNNER_TEMP/esiti/dati.txt" 2>&1 || echo "dati non riusciti, vedi esiti"
       - name: Apertura dell'app
         working-directory: misura
-        run: node avvio.mjs "$RUNNER_TEMP/esiti" > "$RUNNER_TEMP/esiti/avvio.txt" 2>&1 || echo "avvio: errore (vedi esiti)"
+        run: |
+          node avvio.mjs "$RUNNER_TEMP/esiti" > "$RUNNER_TEMP/esiti/avvio.txt" 2>&1 || echo "avvio non riuscito, vedi esiti"
       - name: Esiti (solo cifrati)
         run: |
           cat > "$RUNNER_TEMP/pub.pem" <<'CHIAVE'
