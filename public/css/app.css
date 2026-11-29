@@ -39,6 +39,11 @@
   --stato-corso: rgba(255, 177, 61, 0.75);
   --stato-svolta: var(--linea);
   --arancio: #ffb13d;
+  /* Colori a scelta per le etichette dei tempi limite (diversi da PB, SB e "da staffetta"). */
+  --et-arancio: #ffb13d;
+  --et-viola: #b99aff;
+  --et-rosa: #ff86c0;
+  --et-blu: #7fb2ff;
   --ombra: 0 10px 30px rgba(0, 0, 0, 0.4);
   --titoli: 'Unbounded', 'Manrope', system-ui, sans-serif;
   --testi: 'Manrope', system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -72,6 +77,10 @@
   --stato-programma: #1aa89b;
   --stato-corso: #e09200;
   --arancio: #a86a00;
+  --et-arancio: #a86a00;
+  --et-viola: #6b3fd1;
+  --et-rosa: #b8166a;
+  --et-blu: #1f5fd1;
   --ombra: 0 10px 30px rgba(10, 30, 20, 0.15);
   color-scheme: light;
 }
@@ -96,6 +105,10 @@
     --stato-programma: #1aa89b;
     --stato-corso: #e09200;
     --arancio: #a86a00;
+    --et-arancio: #a86a00;
+    --et-viola: #6b3fd1;
+    --et-rosa: #b8166a;
+    --et-blu: #1f5fd1;
     --ombra: 0 10px 30px rgba(10, 30, 20, 0.15);
     color-scheme: light;
   }
@@ -433,6 +446,9 @@ p { margin: 0; }
   animation: pulsa 1.4s ease-in-out infinite;
 }
 @keyframes pulsa { 50% { opacity: 0.25; } }
+/* Tasto Aggiorna mentre legge. */
+.tasto-icona.gira svg { animation: gira 0.9s linear infinite; }
+@keyframes gira { to { transform: rotate(360deg); } }
 
 .badge {
   display: inline-flex;
@@ -446,7 +462,12 @@ p { margin: 0; }
 .badge-pb { background: var(--cloro); color: var(--su-cloro); }
 .badge-sb { border: 1px solid var(--acqua); color: var(--acqua); }
 /* Etichetta dei tempi limite (scelta dall'admin, es. "Italiani"). */
-.badge-limite { border: 1px solid var(--arancio); color: var(--arancio); white-space: nowrap; }
+.badge-limite { --colore-et: var(--et-arancio); border: 1px solid var(--colore-et); color: var(--colore-et); white-space: nowrap; }
+.badge-limite.colore-viola { --colore-et: var(--et-viola); }
+.badge-limite.colore-rosa { --colore-et: var(--et-rosa); }
+.badge-limite.colore-blu { --colore-et: var(--et-blu); }
+.scelta-colore { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
+.scelta-colore label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .etichette-personale { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .badge-tenue { background: var(--linea); color: var(--tenue-2); }
 .badge-tipo { border: 1px dashed var(--tenue); color: var(--tenue-2); text-transform: none; letter-spacing: 0; }
@@ -636,6 +657,8 @@ p { margin: 0; }
   margin: 0 -16px;
 }
 .carosello::-webkit-scrollbar { display: none; }
+/* La prima carta non tocca il bordo del telefono quando si scorre. */
+.carosello { scroll-padding-inline: 16px; }
 .carosello > * { scroll-snap-align: start; }
 
 .carta-gara {
@@ -1704,3 +1727,39 @@ dialog.foglio-info::backdrop { background: rgba(0, 0, 0, 0.55); }
 .tabella-limiti .tempo-limite:hover, .tabella-limiti .tempo-limite:focus-visible { background: var(--fondo); outline: 1px solid var(--linea); }
 .tabella-limiti .tempo-limite[aria-pressed="true"] { background: var(--cloro); color: #0b1a12; font-weight: 800; }
 .qualificati { margin-top: 14px; }
+
+/* Squadre in gara: elenco delle società e atleti di una con le loro gare. */
+.link-squadre-gara { margin: 12px 0 4px; }
+.squadre-in-gara { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.voce-squadra-gara {
+  display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 14px;
+  background: var(--piastrella); border: 1px solid var(--linea); color: var(--testo); text-decoration: none;
+}
+.voce-squadra-gara b { font-weight: 800; }
+.voce-squadra-gara small { color: var(--tenue); font-size: 12px; font-weight: 600; }
+.atleti-in-gara { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.atleti-in-gara > li { padding: 12px 14px; }
+.atleti-in-gara .chi { display: flex; flex-direction: column; gap: 2px; color: var(--testo); text-decoration: none; }
+.atleti-in-gara .chi b { font-weight: 800; }
+.atleti-in-gara .chi small { color: var(--tenue); font-size: 12px; font-weight: 600; }
+.gare-in-gara { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
+.riga-gara-squadra {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px;
+  background: var(--piastrella-2); border: 1px solid var(--linea); color: var(--testo); text-decoration: none;
+}
+.riga-gara-squadra .cosa { display: flex; flex-direction: column; min-width: 0; }
+.riga-gara-squadra .cosa small { color: var(--tenue); font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.riga-gara-squadra .quanto { display: flex; align-items: center; gap: 6px; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+
+/* Home: le sezioni del sito. */
+.griglia-sezioni { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.tessera-sezione {
+  display: flex; flex-direction: column; gap: 4px; padding: 14px; border-radius: var(--r); min-height: 104px;
+  background: var(--piastrella); border: 1px solid var(--linea); color: var(--testo); text-decoration: none;
+}
+.tessera-sezione svg { width: 22px; height: 22px; color: var(--cloro-testo); margin-bottom: 4px; }
+.tessera-sezione b { font-weight: 800; font-size: 15px; }
+.tessera-sezione small { color: var(--tenue); font-size: 12px; font-weight: 600; line-height: 1.35; }
+.tessera-sezione.con-novita { border-color: var(--cloro-testo); }
+.tessera-sezione.con-novita small { color: var(--cloro-testo); }
+.titolo-risultati { margin: 16px 2px 8px; color: var(--tenue); font-size: 12px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; }

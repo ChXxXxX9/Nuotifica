@@ -432,6 +432,16 @@ export async function creaBackendFirebase(config, { conAccesso = false } = {}) {
 
     leggiCategoria: (id, doc, fresco) => avvolgi(() => leggiVeloce(F.doc(db, 'gare', id, 'categorie', doc), (s) => s.data(), fresco)),
 
+    /** Gara e categoria lette dal server, senza la copia sul telefono (tasto Aggiorna e aggiornamento in diretta). */
+    leggiGaraRete: (id) => avvolgi(async () => {
+      const snap = await F.getDocFromServer(F.doc(db, 'gare', id));
+      return snap.exists() ? { id, ...snap.data() } : null;
+    }),
+    leggiCategoriaRete: (id, doc) => avvolgi(async () => {
+      const snap = await F.getDocFromServer(F.doc(db, 'gare', id, 'categorie', doc));
+      return snap.exists() ? snap.data() : null;
+    }),
+
     leggiAtleta: (k, fresco) => avvolgi(() => leggiVeloce(F.doc(db, 'atleti', k), (s) => s.data(), fresco)),
 
     leggiIndice: (lettera) => avvolgi(async () => (await leggiVeloce(F.doc(db, 'indici', lettera), (s) => s.data().l ?? [])) ?? []),

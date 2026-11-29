@@ -65,7 +65,7 @@ function mostraBenvenuto() {
         <ul>
           <li>${ICONE.cronometro}<div><strong>Gare quasi in diretta</strong><span>Batterie, corsie, tempi e parziali man mano che arrivano.</span></div></li>
           <li>${ICONE.persone}<div><strong>Schede atleta e "Segui"</strong><span>Personali, punti e progressi. Segui chi vuoi e ti avvisiamo appena esce un suo tempo.</span></div></li>
-          <li>${ICONE.campana}<div><strong>Gli avvisi di sempre</strong><span>Ammessi, start list e orari del Comitato: li trovi in "Per te", come prima.</span></div></li>
+          <li>${ICONE.campana}<div><strong>Gli avvisi di sempre</strong><span>Ammessi, start list e orari del Comitato: li trovi nella Home, nella sezione Avvisi del Comitato.</span></div></li>
         </ul>
       </div>
       <button class="bottone" data-chiudi data-principale>Entra in Cloro</button>

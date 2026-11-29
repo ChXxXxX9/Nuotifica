@@ -135,7 +135,7 @@ export async function vistaRichiesta(k) {
             <h1 class="titolo-pagina">Richiesta inviata</h1>
             <p class="intro">Richiesta inviata. Se serve altro ti scriviamo a ${esc(dati.email)}.</p>
             <p class="nota">Ti scriviamo da <b>${esc(nostra)}</b>: se non vedi niente, controlla anche lo spam.</p>
-            <a class="bottone bottone-secondario" href="#/" style="margin-top:16px">Torna a Per te</a>
+            <a class="bottone bottone-secondario" href="#/" style="margin-top:16px">Torna alla Home</a>
           </main>`, null, { classeBody: 'senza-tab' });
       } catch (err) {
         mostraErrore(el, err);

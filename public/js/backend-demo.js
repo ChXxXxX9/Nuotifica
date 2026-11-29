@@ -114,7 +114,7 @@ const inattivi = [{
 }];
 const lavori = [];
 const limiti = [{
-  id: 'regionali-2026', nome: 'Regionali di Categoria 2027', etichetta: 'Regionali', vasca: 25, st: '2026', stato: 'pubblicato',
+  id: 'regionali-2026', nome: 'Regionali di Categoria 2027', etichetta: 'REG', etichettaLunga: 'Qualificato ai Regionali', colore: 'viola', vasca: 25, st: '2026', stato: 'pubblicato',
   t: {
     '100SL|M|R': 57_500, '100SL|M|J': 55_800, '100SL|F|R': 63_900, '100SL|F|J': 62_100, '200SL|M|R': 2 * 60_000 + 6_500,
     '100DO|M|R': 66_000, '100DO|F|R': 72_400, '1500SL|M|*': 17 * 60_000, '1500SL|F|*': 18 * 60_000, '100DO|M|*': 60_500, '100DO|F|*': 66_800,
@@ -270,6 +270,8 @@ export function creaBackendDemo() {
       return g ? { ...g, dal: voce.dal, al: voce.al } : null;
     },
     async leggiCategoria(id, doc) { await pausa(120); return DEMO.categorie[`${id}/${doc}`] ?? null; },
+    async leggiGaraRete(id) { return this.leggiGara(id); },
+    async leggiCategoriaRete(id, doc) { await pausa(300); return DEMO.categorie[`${id}/${doc}`] ?? null; },
     async leggiAtleta(k) { await pausa(120); return DEMO.atleti[k] ?? null; },
     async leggiIndice(lettera) { await pausa(100); return DEMO.indici[lettera] ?? []; },
     async leggiRicerca(prefisso) {

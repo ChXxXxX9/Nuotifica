@@ -26,6 +26,7 @@ import { REGOLE_BASE, codiciAtleta } from './categorie.js';
 import {
   migraRicerca, scrittureRicerca, scrittureNoti, chiaveSquadra,
 } from './ricerca.js';
+import { leggiAtletaItalia } from './dati-italia.js';
 
 export const MAX_NUOVE_SEDI = 2;
 const GIORNI_ELENCO = 400;
@@ -74,7 +75,7 @@ export function leggiNoti(righe = {}) {
  * i percorsi dei primati toccati, le righe nuove e lo stato da ricordare.
  */
 export function costruisciSede({
-  gara, sede, piscina, righe, primati, noti = new Map(),
+  gara, sede, piscina, righe, primati, noti = new Map(), storia = null, ricalcola = false,
 }) {
   const categorie = new Map();
   const atleti = new Map();
@@ -85,6 +86,8 @@ export function costruisciSede({
   // In ordine di data e turno: il personale "prima" di un tempo esclude quelli venuti dopo.
   const ordinate = [...righe].sort((a, b) => (a.data ?? '').localeCompare(b.data ?? '')
     || a.turno.localeCompare(b.turno) || a.batteria - b.batteria || (a.corsia ?? 0) - (b.corsia ?? 0));
+  // Tempi già visti in questa gara (turni prima di questo), per atleta, gara e stagione.
+  const visti = new Map();
 
   for (const r of ordinate) {
     const idCat = slug(r.categoria) || 'categoria';
@@ -129,6 +132,9 @@ export function costruisciSede({
     const noto = noti.get(r.id);
     const nuova = !noto || noto.v !== v;
     let sbPrima = null;
+    const dataTempo = r.data ?? gara.dal;
+    const chiaveVisti = `${r.atleta.chiave}|${r.gara.codice}`;
+    const primaQui = r.atleta.chiave && r.ms && !r.gara.staffetta ? (visti.get(chiaveVisti) ?? []) : [];
     if (!nuova) {
       if (noto.b) riga.b = noto.b;
       if (noto.dp) riga.dp = noto.dp;
@@ -137,14 +143,37 @@ export function costruisciSede({
       const percorso = percorsoPrimati(gara.vasca, r.gara.codice, r.sesso);
       if (!primati.has(percorso)) primati.set(percorso, {});
       const tabella = primati.get(percorso);
-      const st = stagione(r.data ?? gara.dal);
+      const st = stagione(dataTempo);
       const prima = leggiPrimato(tabella[r.atleta.chiave]);
-      sbPrima = prima?.st === st ? prima.s : null;
-      if (prima?.p && r.ms < prima.p) {
-        riga.b = 'PB';
-        riga.dp = r.ms - prima.p;
-      } else if (prima?.st === st && prima.s && r.ms < prima.s) {
-        riga.b = 'SB';
+      const tempi = storia?.get(r.atleta.chiave);
+      if (tempi) {
+        // Con lo storico datato dell'atleta (tutta Italia e gare lette) più i turni già nuotati in questa gara:
+        // vale solo quello che c'era PRIMA di questo tempo. Così una rilettura della gara non toglie i PB
+        // (prima si confrontava con i primati, che a quel punto contenevano già questo tempo).
+        // (i tempi di questa stessa gara contano solo dai turni già passati in questa lettura)
+        const precedenti = [
+          ...tempi.filter((x) => x.c === r.gara.codice && Number(x.v) === Number(gara.vasca) && x.d && x.d < dataTempo
+            && !String(x.i ?? '').startsWith(`${gara.id}|`)),
+          ...primaQui,
+        ];
+        const pPrima = precedenti.length ? Math.min(...precedenti.map((x) => x.t)) : null;
+        const stagionali = precedenti.filter((x) => stagione(x.d) === st);
+        const sPrima = stagionali.length ? Math.min(...stagionali.map((x) => x.t)) : null;
+        sbPrima = sPrima;
+        if (pPrima && r.ms < pPrima) {
+          riga.b = 'PB';
+          riga.dp = r.ms - pPrima;
+        } else if (sPrima && r.ms < sPrima) {
+          riga.b = 'SB';
+        }
+      } else {
+        sbPrima = prima?.st === st ? prima.s : null;
+        if (prima?.p && r.ms < prima.p) {
+          riga.b = 'PB';
+          riga.dp = r.ms - prima.p;
+        } else if (prima?.st === st && prima.s && r.ms < prima.s) {
+          riga.b = 'SB';
+        }
       }
       if (!prima || r.ms < prima.p || prima.st !== st || r.ms < prima.s) {
         tabella[r.atleta.chiave] = [
@@ -155,9 +184,11 @@ export function costruisciSede({
         toccati.add(percorso);
       }
     }
+    if (r.atleta.chiave && r.ms && !r.gara.staffetta) visti.set(chiaveVisti, [...primaQui, { t: r.ms, d: dataTempo }]);
     ricorda[r.id] = [v, riga.b ?? '', riga.dp ?? ''].join('|').replace(/\|+$/, '');
     evento.b.get(chiaveBatt).r.push(riga);
-    if (!nuova || nascosto) continue;
+    // Ricalcolo dei PB e SB di una gara già letta: si rifà solo il documento della gara.
+    if (!nuova || nascosto || ricalcola) continue;
     nuove.push({ riga: r, uscita: riga, sbPrima });
 
     // Scheda dell'atleta: solo i risultati nuovi.
@@ -340,8 +371,54 @@ export function gareInCorsoNote(stato, oggi) {
     }));
 }
 
+/**
+ * Storico datato degli atleti per i PB e SB: i migliori di ogni stagione di tutta Italia (Realtime Database,
+ * a/{chiave}) e le gare lette (scheda del Lazio, atleti/{chiave}). Map chiave -> [{ c, v, t, d }]; un atleta
+ * che non si riesce a leggere non c'è (per lui si usano i primati, come prima).
+ */
+export async function storiaAtleti({ db, rtdb, chiavi }) {
+  const storia = new Map();
+  const elenco = [...new Set(chiavi)].filter(Boolean);
+  if (!elenco.length) return storia;
+  const valido = (x) => x && x.c && x.t > 0 && x.d && x.tp !== 'p';
+  let lazio = new Map();
+  try {
+    lazio = await db.leggiTanti(elenco.map((k) => `atleti/${k}`));
+  } catch { /* senza le schede del Lazio */ }
+  const italia = new Map();
+  if (rtdb) {
+    for (let i = 0; i < elenco.length; i += 16) {
+      const pezzo = elenco.slice(i, i + 16);
+      // eslint-disable-next-line no-await-in-loop
+      const letti = await Promise.all(pezzo.map((k) => rtdb.leggi(`a/${k}`).then((d) => leggiAtletaItalia(d)).catch(() => undefined)));
+      pezzo.forEach((k, j) => italia.set(k, letti[j]));
+    }
+  }
+  for (const k of elenco) {
+    const it = italia.get(k);
+    const lz = lazio.get(`atleti/${k}`);
+    if (!it && !lz) continue; // nessuno storico: si usano i primati
+    storia.set(k, [
+      ...(it?.r ?? []).filter(valido).map((x) => ({ c: x.c, v: Number(x.v), t: Number(x.t), d: x.d })),
+      ...(lz?.r ?? []).filter(valido).map((x) => ({ c: x.c, v: Number(x.v), t: Number(x.t), d: x.d, ...(x.i ? { i: String(x.i) } : {}) })),
+    ]);
+  }
+  return storia;
+}
+
+/** Gare con sedi da ricalcolare (Admin → Rileggi la gara), anche fuori dai giorni di gara. */
+function gareDaRicalcolare(stato) {
+  return Object.entries(stato?.gare ?? {})
+    .filter(([, g]) => (g.sedi ?? []).some((sd) => stato.sedi?.[sd]?.ricalcola))
+    .map(([id, g]) => ({
+      id, nome: g.nome, luogo: g.luogo, dal: g.dal, al: g.al, vasca: g.vasca,
+      ...(g.regione ? { regione: g.regione } : {}), ...(g.tipo ? { tipo: g.tipo } : {}),
+      sedi: g.sedi.map((sede) => ({ sede, piscina: stato.sedi?.[sede]?.piscina ?? '' })),
+    }));
+}
+
 export async function aggiornaGare({
-  db, fonti, scarica, invio, sito, adesso = new Date().toISOString(), log = console.log, puoScrivere = () => true,
+  db, rtdb = null, fonti, scarica, invio, sito, adesso = new Date().toISOString(), log = console.log, puoScrivere = () => true,
 }) {
   if (!fonti?.live || !fonti?.liveGara) {
     log('Gare in diretta: fonte non configurata, salto.');
@@ -366,6 +443,8 @@ export async function aggiornaGare({
     gruppi = gareInCorsoNote(stato, oggi);
     log(`Gare in diretta: elenco vuoto o non riconosciuto${gruppi.length ? `, leggo le ${gruppi.length} gare in corso già note` : ''}.`);
   }
+  // Gare da ricalcolare (PB e SB): si rileggono anche se sono finite o non sono più nell'elenco.
+  for (const g of gareDaRicalcolare(stato)) if (g.tipo !== 'naz' && !gruppi.some((x) => x.id === g.id)) gruppi.push(g);
   let salvaStato = false;
   // Come sta l'elenco (per Admin → Panoramica): si scrive solo quando cambia.
   const elencoOk = voci.length > 0;
@@ -405,14 +484,16 @@ export async function aggiornaGare({
   // Quali sedi scaricare: quelle in gara (fino al giorno dopo) e, poche per volta, quelle mai lette.
   const inGara = [];
   const nuove = [];
+  const ricalcolo = [];
   for (const g of gruppi) {
     for (const s of g.sedi) {
       if (g.dal <= oggi && oggi <= piuGiorni(g.al, 1)) inGara.push({ g, s });
+      else if (stato.sedi[s.sede]?.ricalcola) ricalcolo.push({ g, s });
       else if (!stato.sedi[s.sede]) nuove.push({ g, s });
     }
   }
   nuove.sort((a, b) => a.g.dal.localeCompare(b.g.dal));
-  const daLeggere = [...inGara, ...nuove.slice(0, MAX_NUOVE_SEDI)];
+  const daLeggere = [...inGara, ...ricalcolo.slice(0, 4), ...nuove.slice(0, MAX_NUOVE_SEDI)];
 
   const garaToccata = new Set();
   const tuttiAtleti = new Map();
@@ -429,6 +510,13 @@ export async function aggiornaGare({
       break;
     }
     const nazionale = g.tipo === 'naz';
+    // Rilettura chiesta dall'admin: i PB e SB si ricalcolano tutti (senza notifiche né schede nuove).
+    // Si prova una volta sola: se la lettura non riesce, si richiede da Admin.
+    const ricalcola = Boolean(stato.sedi[s.sede]?.ricalcola);
+    if (ricalcola) {
+      delete stato.sedi[s.sede].ricalcola;
+      salvaStato = true;
+    }
     let corpo;
     try {
       corpo = await scarica(nazionale ? `${s.dati}Contatori.json` : fonti.liveGara + s.sede);
@@ -438,7 +526,7 @@ export async function aggiornaGare({
     }
     const firma = impronta(corpo);
     const prima = stato.sedi[s.sede];
-    if (prima?.firma === firma) continue;
+    if (prima?.firma === firma && !ricalcola) continue;
 
     let righe;
     try {
@@ -451,7 +539,11 @@ export async function aggiornaGare({
       log(`${g.nome}: ancora nessun risultato.`);
       continue;
     }
-    const noti = prima ? leggiNoti((await db.leggi(`stato-live/${s.sede}`))?.righe) : new Map();
+    const noti = prima && !ricalcola ? leggiNoti((await db.leggi(`stato-live/${s.sede}`))?.righe) : new Map();
+    // Storico datato degli atleti con un tempo nuovo (per PB e SB giusti anche se la gara si rilegge).
+    const conTempoNuovo = righe.filter((r) => r.ms && r.atleta.chiave && !r.gara.staffetta
+      && (!noti.has(r.id) || noti.get(r.id).v !== `${r.ms}`)).map((r) => r.atleta.chiave);
+    const storia = conTempoNuovo.length ? await storiaAtleti({ db, rtdb, chiavi: conTempoNuovo }) : null;
 
     // Personali e stagionali: si leggono le tabelle delle gare coinvolte (una lettura ciascuna).
     const servono = new Set(righe.filter((r) => r.ms && r.atleta.chiave && !r.gara.staffetta)
@@ -463,7 +555,7 @@ export async function aggiornaGare({
     const {
       documenti, atleti, primatiToccati: toccati, nuove: righeNuove, ricorda,
     } = costruisciSede({
-      gara: g, sede: s.sede, piscina: s.piscina, righe, primati, noti,
+      gara: g, sede: s.sede, piscina: s.piscina, righe, primati, noti, storia, ricalcola,
     });
     toccati.forEach((p) => primatiToccati.add(p));
 
@@ -506,7 +598,7 @@ export async function aggiornaGare({
       }
     }
     // Avvisi solo per le sedi già lette in passato (niente notifiche per i risultati vecchi).
-    if (prima) {
+    if (prima && !ricalcola) {
       for (const { riga: r, uscita, sbPrima } of righeNuove) {
         if (!uscita.k || !uscita.t || r.gara.staffetta) continue;
         nuoviTempi.push({
@@ -514,7 +606,7 @@ export async function aggiornaGare({
         });
       }
     }
-    log(`Sede ${s.piscina || sedeBreve(s.sede)} (${g.nome}): ${righe.length} righe, ${righeNuove.length} nuove.`);
+    log(`Sede ${s.piscina || sedeBreve(s.sede)} (${g.nome}): ${righe.length} righe, ${ricalcola ? 'PB e SB ricalcolati' : `${righeNuove.length} nuove`}.`);
   }
 
   // Documenti delle gare toccate.
