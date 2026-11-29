@@ -37,6 +37,19 @@ jobs:
           for v in main veloce; do
             git worktree add -q "$RUNNER_TEMP/$v" "origin/$v"
             cp -r "$RUNNER_TEMP/$v/public" "$RUNNER_TEMP/sito-$v"
+            # Nella versione pubblicata si aggiunge solo il segno del momento in cui Firebase dice chi è entrato.
+            python3 - "$RUNNER_TEMP/sito-$v/js/backend-firebase.js" <<'PY'
+          import sys
+          p = sys.argv[1]
+          s = open(p).read()
+          if 'cloro:accesso' not in s:
+              a = "return A.onAuthStateChanged(auth, (u) => callback(u ? {"
+              b = "      } : null));"
+              assert a in s and b in s
+              s = s.replace(a, "return A.onAuthStateChanged(auth, (u) => { try { if (!performance.getEntriesByName('cloro:accesso').length) performance.mark('cloro:accesso'); } catch (e) {} return callback(u ? {")
+              s = s.replace(b, "      } : null); });", 1)
+              open(p, 'w').write(s)
+          PY
             (cd "$RUNNER_TEMP/$v" && node strumenti/impacchetta.mjs "$RUNNER_TEMP/sito-$v" "misura-$v")
           done
       - name: Confronto
