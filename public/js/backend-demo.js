@@ -270,6 +270,8 @@ export function creaBackendDemo() {
       return g ? { ...g, dal: voce.dal, al: voce.al } : null;
     },
     async leggiCategoria(id, doc) { await pausa(120); return DEMO.categorie[`${id}/${doc}`] ?? null; },
+    async leggiGaraRete(id) { return this.leggiGara(id); },
+    async leggiCategoriaRete(id, doc) { await pausa(300); return DEMO.categorie[`${id}/${doc}`] ?? null; },
     async leggiAtleta(k) { await pausa(120); return DEMO.atleti[k] ?? null; },
     async leggiIndice(lettera) { await pausa(100); return DEMO.indici[lettera] ?? []; },
     async leggiRicerca(prefisso) {

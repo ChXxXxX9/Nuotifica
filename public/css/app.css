@@ -433,6 +433,9 @@ p { margin: 0; }
   animation: pulsa 1.4s ease-in-out infinite;
 }
 @keyframes pulsa { 50% { opacity: 0.25; } }
+/* Tasto Aggiorna mentre legge. */
+.tasto-icona.gira svg { animation: gira 0.9s linear infinite; }
+@keyframes gira { to { transform: rotate(360deg); } }
 
 .badge {
   display: inline-flex;

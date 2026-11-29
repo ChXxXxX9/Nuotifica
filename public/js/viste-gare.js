@@ -1,7 +1,7 @@
 // Sezione Gare: elenco delle gare e pagina di una gara (categorie, gare, batterie, classifica, parziali).
 import {
   stato, api, esc, barraTop, tabBar, disegna, caricamento, paginaErrore, ICONE, conCache, giaInCache,
-  percorso, parametriHash, memoria,
+  percorso, parametriHash, memoria, avviso, radice,
 } from './nucleo.js';
 import {
   tempo, differenza, nomeGara, periodo, mese, metri, velocita, oggi, stagioneDi, codici, nomeCodice,
@@ -661,10 +661,7 @@ export async function vistaGara(id) {
       memoria('tribuna', !tribuna);
       vistaGara(id);
     });
-    el.querySelector('[data-azione="aggiorna"]')?.addEventListener('click', async (e) => {
-      e.currentTarget.disabled = true;
-      await aggiornaDaRete();
-    });
+    el.querySelector('[data-azione="aggiorna"]')?.addEventListener('click', () => aggiornaDaRete({ manuale: true }));
   };
 
   /** Gara con più concentramenti aperta senza dire quale (per esempio da un vecchio collegamento): si sceglie qui. */
@@ -737,13 +734,43 @@ export async function vistaGara(id) {
     }), collega, { aggiornamento: true, classeBody: tribuna ? 'tribuna' : '' });
   };
 
-  const aggiornaDaRete = async () => {
+  /**
+   * Risultati dal server (non dalla copia sul telefono): la gara (categorie nuove) e le categorie aperte.
+   * Con il tasto Aggiorna (`manuale`) si dice sempre com'è andata; in diretta si ridisegna solo se c'è del nuovo
+   * e nessuna scheda è aperta.
+   */
+  let aggiornando = false;
+  const aggiornaDaRete = async ({ manuale = false } = {}) => {
+    if (aggiornando) return;
+    aggiornando = true;
     const { cat } = scelta();
-    cat.docs.forEach((d) => stato.cache.delete(`cat:${id}:${d}`));
+    const tasto = radice.querySelector('[data-azione="aggiorna"]');
+    if (manuale && tasto) {
+      tasto.disabled = true;
+      tasto.classList.add('gira');
+    }
     try {
-      await Promise.all(cat.docs.map((d) => leggiCategoriaCache(id, d, durata)));
-      if (qui() && aperta === null) mostraCategoria({ aggiornamento: true });
-    } catch { /* riproviamo */ }
+      const [garaNuova, ...docs] = await Promise.all([api.leggiGaraRete(id), ...cat.docs.map((d) => api.leggiCategoriaRete(id, d))]);
+      const prima = cat.docs.map((d) => JSON.stringify(giaInCache(`cat:${id}:${d}`) ?? null)).join('\n');
+      cat.docs.forEach((d, i) => stato.cache.set(`cat:${id}:${d}`, { valore: docs[i], quando: Date.now() }));
+      const categorieCambiate = garaNuova && JSON.stringify(garaNuova.categorie ?? []) !== JSON.stringify(gara.categorie ?? []);
+      if (garaNuova) stato.cache.set(`gara:${id}`, { valore: garaNuova, quando: Date.now() });
+      const cambiato = categorieCambiate || docs.map((x) => JSON.stringify(x ?? null)).join('\n') !== prima;
+      if (!qui()) return;
+      const ora = new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+      if (manuale) avviso(cambiato ? `Risultati aggiornati alle ${ora}.` : `Nessun risultato nuovo: controllato alle ${ora}.`);
+      if (categorieCambiate) vistaGara(id);
+      else if (cambiato && (manuale || aperta === null)) mostraCategoria({ aggiornamento: true });
+    } catch {
+      if (manuale && qui()) avviso('Aggiornamento non riuscito: controlla la connessione e riprova.', 'errore');
+    } finally {
+      aggiornando = false;
+      const t = radice.querySelector('[data-azione="aggiorna"]');
+      if (t) {
+        t.disabled = false;
+        t.classList.remove('gira');
+      }
+    }
   };
 
   await mostraCategoria();
