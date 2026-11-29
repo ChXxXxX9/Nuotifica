@@ -166,6 +166,34 @@ export function righeLista(html) {
   return righe;
 }
 
+const STILI_JSON = {
+  freestyle: 'SL', backstroke: 'DO', breaststroke: 'RA', butterfly: 'FA', medley: 'MI', 'freestyle relay': 'SL', 'medley relay': 'MI',
+};
+
+/**
+ * Righe di una lista in JSON (liste internazionali): solo i record ratificati (recordStatus 2) e solo i dati
+ * della regola 1: nome, nazionalità, gara, tempo, data, luogo.
+ */
+export function righeJson(dati) {
+  const elenco = typeof dati === 'string' ? JSON.parse(dati) : dati;
+  const righe = [];
+  for (const x of elenco?.records ?? []) {
+    if (Number(x.recordStatus) !== 2) continue; // in attesa di ratifica: non ancora nella lista ufficiale
+    const gruppo = String(x.disciplineGroup ?? '').toLowerCase();
+    const stile = STILI_JSON[gruppo];
+    const staffetta = Boolean(x.isRelay) || gruppo.includes('relay');
+    const c = staffetta ? `${String(x.disciplineName ?? '').toLowerCase()}${stile}` : `${Number(x.disciplineDistance)}${stile}`;
+    const t = inMs(String(x.timeFormatted ?? '').replace(/^0(\d:)/, '$1'));
+    const d = String(x.date ?? '').slice(0, 10);
+    if (!stile || !t || !/^\d{4}-\d{2}-\d{2}$/.test(d) || !/^(4x)?\d+(SL|DO|RA|FA|MI)$/.test(c)) continue;
+    const nome = staffetta ? { n: String(x.fullName ?? x.nationalityName ?? '') } : leggiNome(`${x.preferredFirstName ?? ''} ${x.preferredLastName ?? ''}`);
+    righe.push({
+      c, staffetta, t, d, l: String(x.city ?? ''), ...nome, naz: x.nationalityCode ?? null,
+    });
+  }
+  return righe;
+}
+
 /** Identificativo di un record: tipo, categoria, vasca, sesso e gara (un record in vigore per ognuno). */
 export const idRecord = (r) => `${r.tipo}-${r.cat}-${r.v}-${r.sx}-${r.c}`;
 
@@ -363,6 +391,25 @@ export async function giroRecord({
     }
     // eslint-disable-next-line no-await-in-loop
     if (pausa) await new Promise((ok) => { setTimeout(ok, pausa); });
+  }
+  // Liste in JSON (internazionali, per ora la vasca da 25): solo quelle che il menu non ha già.
+  for (const l of fonti.json ?? []) {
+    const lista = {
+      tipo: l.tipo, cat: 'assoluti', sx: l.sx, v: Number(l.v),
+    };
+    if (!TIPI.includes(lista.tipo) || !['M', 'F'].includes(lista.sx) || ![25, 50].includes(lista.v)) continue;
+    if (liste.some((x) => x.tipo === lista.tipo && x.cat === 'assoluti' && x.sx === lista.sx && x.v === lista.v)) continue;
+    let righe = null;
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      righe = righeJson(await scarica(l.url));
+    } catch { /* non letta */ }
+    const stessa = (x) => x.tipo === lista.tipo && x.cat === 'assoluti' && x.sx === lista.sx && Number(x.v) === lista.v;
+    if (!righe?.length) {
+      nonLette++;
+      letti.push(...(prima?.r ?? []).filter(stessa).map((x) => ({ ...x, staffetta: Boolean(x.st) })));
+    } else letti.push(...righe.map((x) => ({ ...x, ...lista })));
+    liste.push({ ...lista, json: true });
   }
   const oggi = adesso.slice(0, 10);
   const nascosti = new Set(nomiNascosti.map(nomeConfronto));
