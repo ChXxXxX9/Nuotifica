@@ -308,7 +308,7 @@ export async function vistaSquadra(id) {
         <section class="sezione">
           <div class="sezione-testa"><h2 class="sezione-titolo titolo-con-info">Classifica atleti ${tastoInfo('indice-squadra', 'Come funziona l\'indice nella squadra')}</h2><span class="nota">${scelta.st === 'sempre' ? 'di sempre' : esc(nomeStagione(scelta.st))}</span></div>
           <p class="nota" style="margin:-4px 0 10px">${scelta.st === 'sempre'
-    ? 'Indice di sempre: per ogni gara il miglior punteggio di tutti gli anni da Categoria con questa squadra, poi la media 50/30/20 delle 3 gare diverse migliori. Può solo salire.'
+    ? 'Indice di sempre: il miglior punteggio di ogni gara di tutti gli anni da Categoria con questa squadra, con la media 50/30/20 delle 3 gare migliori. Può solo salire.'
     : 'Indice Cloro della stagione, con i soli tempi nuotati per questa squadra. Entrano gli atleti di Categoria (dai Ragazzi in su).'}</p>
           <div class="segmenti" role="tablist" aria-label="Chi">
             ${[['tutti', 'Tutti'], ['M', 'Maschi'], ['F', 'Femmine']].map(([v, nome]) => `<button class="segmento" role="tab" data-rsx="${v}" aria-selected="${scelta.rsx === v}">${nome}</button>`).join('')}
