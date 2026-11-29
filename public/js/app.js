@@ -31,7 +31,7 @@ import { vistaRichiesta } from './viste-privacy.js';
 
 const DATA_TRASLOCO = Date.parse('2026-11-16T00:00:00+01:00');
 // Quando è andato online il nuovo Indice Cloro: chi aveva già un account vede una volta l'avviso "Nuovo Indice Cloro".
-const DATA_INDICE_NUOVO = Date.parse('DATA_DA_METTERE');
+const DATA_INDICE_NUOVO = Date.parse('2026-11-29T08:00:00+01:00');
 const AVVISO_INDICE = 'indice3';
 
 /** L'avviso "Nuovo Indice Cloro", una volta sola per account (anche da un altro telefono: profilo.visti). */

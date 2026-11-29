@@ -9,7 +9,7 @@ const t = esc(CONFIG.titolare);
 const mail = `<a href="mailto:${esc(CONFIG.contatto)}">${esc(CONFIG.contatto)}</a>`;
 const link = (pagina, testo) => `<a href="#/${pagina}">${testo}</a>`;
 // "Ultimo aggiornamento" di Privacy e Termini: il giorno in cui la Parte D (nuovo Indice Cloro) è andata online.
-const DATA_PARTE_D = 'DATA_DA_METTERE';
+const DATA_PARTE_D = '29 novembre 2026';
 
 // Appendice 1: la tabella diventa un elenco di schede (stesse informazioni).
 const DATI_UTENTI = [
