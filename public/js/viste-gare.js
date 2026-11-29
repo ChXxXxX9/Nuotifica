@@ -436,7 +436,9 @@ function costruisciElenco(evento, vista, contesto = {}) {
     };
   }
   if (vista === 'batterie') {
-    const html = evento.b.map((b) => `
+    // Le batterie sono di un solo concentramento (sede): mai mescolate con quelle di un altro.
+    const batterie = contesto.sede ? evento.b.filter((b) => b.sede === contesto.sede) : evento.b;
+    const html = batterie.map((b) => `
       <h3 class="batteria-titolo ${b.fi ? 'titolo-finale' : ''}"><span>${esc(nomeBatteria(b, conTurni))}</span><span>${esc([b.sede, b.d ? periodo(b.d) : ''].filter(Boolean).join(' · '))}</span></h3>
       <ol class="risultati">${b.r.map((r) => {
     righe.push({
@@ -518,14 +520,19 @@ export async function vistaGara(id) {
     cat, eventi, evento, vista, caricando, annate,
   }) => {
     const soloClassifica = gara.fonte === 'italia';
-    const atleti = evento ? evento.b.reduce((t, b) => t + b.r.length, 0) : 0;
     let elenco = { righe: [], html: '' };
-    // Classifica: tutti i concentramenti o uno solo, tutte le categorie o una (scelte nell'indirizzo: z e k).
+    // Più concentramenti (sedi): le batterie sono sempre di un concentramento solo (si sceglie quale, di base
+    // l'ultimo); la classifica è di tutti (totale) o di uno. In classifica anche la categoria. Nell'indirizzo: z e k.
     const st = evento ? stagioneDi(evento.b.find((b) => b.d)?.d ?? gara.dal) : null;
-    const filtri = evento && vista === 'classifica' ? filtriClassifica(evento, { sx: cat.sx, st }) : { sedi: [], categorie: [] };
+    const tuttiFiltri = evento && vista !== 'annata' ? filtriClassifica(evento, { sx: cat.sx, st }) : { sedi: [], categorie: [] };
+    const filtri = vista === 'classifica' ? tuttiFiltri : { sedi: tuttiFiltri.sedi, categorie: [] };
     const p = parametriHash();
-    const sede = filtri.sedi.some((x) => x.sede === p.get('z')) ? p.get('z') : '';
+    const sedeScelta = filtri.sedi.some((x) => x.sede === p.get('z')) ? p.get('z') : '';
+    const sede = vista === 'batterie' && filtri.sedi.length && !sedeScelta ? filtri.sedi[filtri.sedi.length - 1].sede : sedeScelta;
     const categoria = filtri.categorie.includes(p.get('k')) ? p.get('k') : '';
+    // Numero di batterie e di atleti: quelli del concentramento scelto.
+    const mostrato = evento && sede ? { ...evento, b: evento.b.filter((b) => b.sede === sede) } : evento;
+    const atleti = mostrato ? mostrato.b.reduce((t, b) => t + b.r.length, 0) : 0;
     if (evento) {
       elenco = costruisciElenco(evento, vista, {
         annate, v: gara.vasca, sx: cat.sx, st, sede, categoria,
@@ -535,7 +542,7 @@ export async function vistaGara(id) {
           <div class="filtri-classifica">
             ${filtri.sedi.length ? `<label class="campo-mini">Concentramento
               <select data-z>
-                <option value="">Tutti (classifica totale)</option>
+                ${vista === 'classifica' ? '<option value="">Tutti (classifica totale)</option>' : ''}
                 ${filtri.sedi.map((x) => `<option value="${esc(x.sede)}" ${x.sede === sede ? 'selected' : ''}>${esc([x.sede, x.dal ? periodo(x.dal, x.al) : ''].filter(Boolean).join(' · '))}</option>`).join('')}
               </select></label>` : ''}
             ${filtri.categorie.length ? `<label class="campo-mini">Categoria
@@ -566,7 +573,7 @@ export async function vistaGara(id) {
             ${eventi.map((e) => `<button class="chip" data-e="${esc(e.c)}" aria-pressed="${e.c === evento.c}">${esc(nomeGara(e.c, { breve: true }))}</button>`).join('')}
           </nav>
           <h2 class="evento-titolo">${esc(evento.n || nomeGara(evento.c))}</h2>
-          <p class="sottotitolo">${esc(cat.nome)} · ${soloClassifica ? '' : `${evento.b.length} ${evento.b.length === 1 ? 'batteria' : 'batterie'} · `}${atleti} ${atleti === 1 ? 'atleta' : 'atleti'}</p>
+          <p class="sottotitolo">${esc(cat.nome)} · ${soloClassifica ? '' : `${mostrato.b.length} ${mostrato.b.length === 1 ? 'batteria' : 'batterie'} · `}${atleti} ${atleti === 1 ? 'atleta' : 'atleti'}</p>
           ${soloClassifica ? '<p class="nota" style="margin-top:8px">Risultati a gara finita: classifica completa, senza batterie e parziali.</p>' : ''}
           <div class="segmenti" role="tablist" aria-label="Vista">
             ${soloClassifica ? '' : `<button class="segmento" role="tab" data-v="batterie" aria-selected="${vista === 'batterie'}">Batterie</button>`}
