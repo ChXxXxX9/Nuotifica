@@ -489,8 +489,11 @@ export function calcolaRiferimenti(atleti, log = () => {}) {
   const Z = new Map();
   const primaValida = {};
   for (const sx of ['M', 'F']) {
-    const valide = concl.filter((s) => zGrezza.has(`${s}|${sx}`));
-    primaValida[sx] = valide[0] ?? ULTIMA_CONCLUSA;
+    // La prima stagione valida da cui sono valide tutte fino a oggi (una stagione valida isolata negli anni '80,
+    // seguita da stagioni senza dati, non conta): con i dati di oggi il 1994/95.
+    let da = ULTIMA_CONCLUSA;
+    while (zGrezza.has(`${da - 1}|${sx}`)) da--;
+    primaValida[sx] = zGrezza.has(`${da}|${sx}`) ? da : ULTIMA_CONCLUSA;
     let ultima = 0;
     for (const s of concl.filter((y) => y >= primaValida[sx])) {
       const xs = [s - 1, s, s + 1].map((y) => zGrezza.get(`${y}|${sx}`)).filter((x) => x != null);
