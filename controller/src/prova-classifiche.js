@@ -10,6 +10,7 @@ import { stagione } from './gare.js';
 import { oggiRoma } from './tempi.js';
 import { caricaPrivato } from './nascosti.js';
 import { creaFirestore } from './firestore.js';
+import { apriClassifica } from './compressione.js';
 
 const fonti = leggiFonti();
 const account = leggiAccountServizio(process.env.FIREBASE_SERVICE_ACCOUNT);
@@ -47,7 +48,7 @@ for (const [s, v, c, sx, reg, cat] of prove) {
     const n = await preparaClassifica({
       rtdb, chiedi, r, adesso, regole: REGOLE_BASE,
     });
-    const doc = await rtdb.leggi(`cl/${id}`);
+    const doc = apriClassifica(await rtdb.leggi(`cl/${id}`));
     const righe = String(doc?.righe ?? '').split('~').filter(Boolean);
     const passaggi = righe.filter((x) => x.split('|')[6] === 'p').length;
     esiti.push(`${id}: ${n} atleti${doc?.parziale ? ' (i primi)' : ' (intera)'}${passaggi ? `, ${passaggi} passaggi!` : ''}, ${Math.round((Date.now() - inizio) / 1000)} s`);

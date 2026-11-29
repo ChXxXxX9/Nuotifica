@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  GARE_INDICE, punteggiGare, indiceDaPunteggi, indiceStagione, ordinaClassifica, indiceSquadraSempre,
+  GARE_INDICE, punteggiGare, indiceDaPunteggi, indiceStagione, ordinaClassifica,
   tempiPerAtleta, indiciSquadraStagione, bonusStagione, fasciaIndice, eCategoriaIndice,
 } from '../src/indice-cloro.js';
 import { datiClassificaIndice, voceIndice } from '../src/graduatorie.js';
@@ -85,18 +85,6 @@ test('classifica: prima chi ha 3 gare, poi gli altri in fondo', () => {
   assert.deepEqual(ord.map((x) => x.k), ['c', 'b', 'a']);
 });
 
-test('indice di squadra di sempre: media delle stagioni piene, la stagione in corso entra solo se alza la media', () => {
-  const s = (st, valore, completo = true, cat = true) => ({
-    st, valore, completo, cat,
-  });
-  assert.deepEqual(indiceSquadraSempre([s(2023, 500), s(2024, 600), s(2026, 540)], 2025), { valore: 550, stagioni: 2, soloInCorso: false });
-  assert.deepEqual(indiceSquadraSempre([s(2023, 500), s(2024, 600), s(2026, 560)], 2025), { valore: 553, stagioni: 3, soloInCorso: false });
-  // Stagioni non piene (meno di 3 gare, o da Esordiente) non contano.
-  assert.deepEqual(indiceSquadraSempre([s(2023, 900, false), s(2024, 600), s(2022, 800, true, false)], 2025), { valore: 600, stagioni: 1, soloInCorso: false });
-  assert.deepEqual(indiceSquadraSempre([s(2026, 480)], 2025), { valore: 480, stagioni: 1, soloInCorso: true });
-  assert.equal(indiceSquadraSempre([s(2024, 480, false)], 2025), null);
-});
-
 test('tempi di una squadra per atleta: senza passaggi, solo gare individuali', () => {
   const per = tempiPerAtleta({ '50|100SL|M': ['a|60000|2025-12-01', 'b|61000|2025-12-01|p'], '25|4X50SL|M': 'a|100000|2025-12-01', '25|200SL|M': 'a|130000|2025-12-02|f~b|131000|2025-12-02' });
   assert.deepEqual(per.get('a'), [{ c: '100SL', v: 50, t: 60000 }, { c: '200SL', v: 25, t: 130000 }]);
@@ -156,7 +144,7 @@ test('voce dell\'Indice: niente Esordienti, niente passaggi', () => {
   assert.equal(voceIndice({ k: 'x', y: 2000, sx: 'M', risultati: tempi('M') }, 2025, null), null);
 });
 
-test('riassunto della squadra: indice di sempre nuovo (ic3)', () => {
+test('riassunto della squadra: indice di sempre (isq), migliori prestazioni di sempre', () => {
   const tempi = (k, ...p) => p.map(([c, q]) => [c, k, q]);
   const stagione = (st, membri, righe) => {
     const t = new Map();
@@ -175,16 +163,18 @@ test('riassunto della squadra: indice di sempre nuovo (ic3)', () => {
   const indice = { rif: RIF, bonus: { 2024: RIF.B }, conclusa: 2025 };
   const r = riassuntoSquadra(doc, indice);
   const sq = leggiRiassuntoSquadra(r);
-  assert.equal(sq.ic3.length, 2);
-  const [a, b] = sq.ic3;
+  assert.equal(sq.isq.length, 2);
+  assert.equal(r.ic3, undefined);
+  const [a, b] = sq.isq;
   assert.equal(a.k, 'a');
   assert.equal(a.completo, true);
-  assert.equal(a.stagioni, 2);
-  // 2024: 600 (nel documento finto non c'è la Z del 2024); 2025: 600 − 100 + Z 5 = 505 → media 552,5
-  assert.ok(Math.abs(a.valore - 553) <= 1);
+  // Il meglio di sempre: le gare del 2024 (600, nel documento finto senza Z) battono quelle del 2025 (505).
+  assert.equal(a.valore, 600);
+  assert.deepEqual([...a.gare].sort(), ['100SL', '200SL', '400SL']);
   assert.equal(b.k, 'b');
   assert.equal(b.completo, false);
-  assert.equal(riassuntoSquadra(doc).ic3, undefined);
+  assert.equal(b.valore, 350);
+  assert.equal(riassuntoSquadra(doc).isq, undefined);
 });
 
 test('indice di squadra di sempre: migliori prestazioni di sempre, gara per gara, solo da Categoria', async () => {

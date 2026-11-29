@@ -2,6 +2,7 @@
 import { leggiAccountServizio, creaGestoreToken, creaClientGoogle } from './google.js';
 import { creaFirestore } from './firestore.js';
 import { trovaUrlRtdb, creaRtdb } from './rtdb.js';
+import { apriClassifica } from './compressione.js';
 
 const account = leggiAccountServizio(process.env.FIREBASE_SERVICE_ACCOUNT);
 const chiama = creaClientGoogle(creaGestoreToken(account));
@@ -17,7 +18,7 @@ for (const id of it) {
 console.log(`::notice title=Classifiche::Preparate ${ids.length}, nazionali ${it.length}. Per stagione: ${JSON.stringify(perStagione)}`);
 const esempi = [];
 for (const id of it.slice(-12)) {
-  const d = await rtdb.leggi(`cl/${id}`);
+  const d = apriClassifica(await rtdb.leggi(`cl/${id}`));
   esempi.push(`${id}=${d?.errore ? `errore(${d.errore})` : `${String(d?.righe ?? '').split('~').filter(Boolean).length}${d?.parziale ? 'p' : ''}`}`);
 }
 console.log(`::notice title=Esempi::${esempi.join(', ')}`);

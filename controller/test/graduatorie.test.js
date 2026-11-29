@@ -462,9 +462,9 @@ test('riassunto di una squadra: componenti, migliori di sempre e punti fatti con
   assert.deepEqual(r.st, ['2025', '2024']);
   assert.deepEqual(r.m.sort(), ['a|Anna Rossi|2010|F|2024|2025', 'b|Luca Neri|2009|M|2024|2024']);
   assert.deepEqual(r.t['25|100SL|F'], ['a|60000|2026-01-10|2025']);
-  // L'indice di sempre di prima (migliori punti di ogni specialità) non c'è più; quello nuovo (ic3) solo con i riferimenti.
+  // L'indice di sempre di prima non c'è più; quello nuovo (isq) solo con i riferimenti.
   assert.equal(r.ic, undefined);
-  assert.equal(r.ic3, null);
+  assert.equal(r.isq, null);
 });
 
 test('tempi validi: individuali e prime frazioni di staffetta; i passaggi no (regolamento)', async () => {

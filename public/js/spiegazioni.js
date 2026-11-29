@@ -3,7 +3,8 @@
 // con il titolo fermo in alto, il testo che scorre e "Ho capito" sempre in vista.
 import { ICONE, esc } from './nucleo.js';
 
-// Testi dell'Appendice 6 (Parte D, nuovo Indice Cloro): si mettono come sono; il grassetto è solo grafica.
+// Testi dell'Appendice 6 (Parte D, nuovo Indice Cloro; 6.2 "indice nella squadra" aggiornata il 29/11 per l'indice
+// di sempre con le migliori prestazioni): si mettono come sono; il grassetto è solo grafica.
 const SPIEGAZIONI = {
   'indice-cloro': {
     titolo: 'Indice Cloro',
@@ -35,9 +36,9 @@ const SPIEGAZIONI = {
       <p>Nella pagina di una squadra contano <strong>solo i tempi nuotati per quella squadra</strong>, e solo gli atleti di Categoria (dai Ragazzi in su).</p>
       <ul>
         <li><strong>Della stagione</strong>: l'Indice Cloro di quella stagione, calcolato con i soli tempi nuotati per la squadra.</li>
-        <li><strong>Di sempre</strong>: la media degli indici delle stagioni da Categoria in cui l'atleta ha nuotato almeno 3 gare diverse per la squadra. Non conta quante stagioni sono, ma quanto è stato forte: le stagioni andate meno bene pesano come le altre.</li>
-        <li><strong>La stagione in corso</strong> entra nella media appena la alza, e a fine stagione entra comunque. Chi non ha ancora una stagione conclusa con la squadra ha l'indice della stagione in corso, con la scritta "stagione in corso".</li>
-        <li>Chi non ha nemmeno una stagione con 3 gare diverse per la squadra è in fondo, senza posizione.</li>
+        <li><strong>Di sempre</strong>: il meglio dell'atleta con quella squadra. Per ogni gara si prende il miglior punteggio di tutti gli anni da Categoria nuotati per la squadra, stagione in corso compresa. Poi si fa la stessa media 50/30/20 con le 3 gare diverse migliori, anche di stagioni diverse.</li>
+        <li><strong>Può solo salire</strong>: un tempo nuovo può migliorarlo, una stagione andata meno bene non lo abbassa.</li>
+        <li>Chi ha meno di 3 gare diverse con la squadra, anche contando stagioni diverse, è in fondo, senza posizione.</li>
       </ul>
       <p>Per sapere come si calcola l'indice di una stagione, vedi la spiegazione dell'<button type="button" class="link-info" data-info="indice-cloro">Indice Cloro</button>.</p>`,
   },

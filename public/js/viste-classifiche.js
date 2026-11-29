@@ -10,6 +10,7 @@ import {
 import { punti } from './punti.js';
 import { tastoInfo } from './spiegazioni.js';
 import { leggiAtleta } from './viste-atleti.js';
+import { htmlEtichetta } from './etichette-limiti.js';
 
 export const GARE = ['50SL', '100SL', '200SL', '400SL', '800SL', '1500SL', '50DO', '100DO', '200DO', '50RA', '100RA', '200RA',
   '50FA', '100FA', '200FA', '100MI', '200MI', '400MI'];
@@ -40,14 +41,26 @@ const normalizzaNome = (t = '') => t.normalize('NFD').replace(/[\u0300-\u036f]/g
 
 /** Sotto-menu della sezione Classifiche. */
 export function menuClassifiche(attiva) {
-  const voci = [['classifiche', 'Graduatorie'], ['squadre', 'Squadre'], ['limiti', 'Tempi limite'], ['quanto-vale', 'Quanto vale?']];
+  const voci = [['classifiche', 'Graduatorie'], ['quanto-vale', 'Quanto vale?']];
   return `<nav class="filtri menu-sezione" aria-label="Classifiche">${voci.map(([id, nome]) => `<a class="chip" href="#/${id}" ${id === attiva ? 'aria-current="true"' : ''}>${nome}</a>`).join('')}</nav>`;
 }
 
 /* ---------- lettura ---------- */
 
 export function leggiClassifica(id) {
-  return conCache(`classifica:${id}`, (fresco) => api.leggiClassifica(id, fresco), { durata: 600_000 });
+  return conCache(`classifica:${id}`, (fresco) => api.leggiClassifica(id, fresco, { nascosto }), { durata: 600_000 });
+}
+
+/**
+ * Mentre si aspetta una classifica chiesta al controllore: si guarda solo la sua data (pochi byte) e la si
+ * scarica intera (fino a 600 KB) solo quando è più nuova di `primaDel`. Se la data non si può leggere,
+ * si legge tutta come prima.
+ */
+async function nuovaSePronta(id, primaDel) {
+  const agg = await api.leggiAggClassifica(id).catch(() => undefined);
+  if (agg === null) return null;
+  if (agg !== undefined && !((new Date(agg).getTime() || 0) > primaDel)) return null;
+  return api.leggiClassificaRete(id);
 }
 
 /**
@@ -342,7 +355,8 @@ export async function vistaClassifiche() {
     attesa = setTimeout(async () => {
       if (!qui() || id !== idDoc()) return;
       try {
-        const nuovo = await api.leggiClassificaRete(id);
+        // Prima solo la data (pochi byte): la classifica intera si scarica quando è pronta quella nuova.
+        const nuovo = await nuovaSePronta(id, primaDel);
         if (nuovo && (dataDi(nuovo)?.getTime() ?? 0) > primaDel) {
           doc = nuovo;
           inPreparazione = false;
@@ -404,12 +418,12 @@ export function rispettoAlLimite(t, limite) {
 
 export async function vistaLimiti() {
   const qui = () => percorso() === 'limiti';
-  caricamento('Carico i tempi limite…', { tab: 'classifiche' });
+  caricamento('Carico i tempi limite…', { tab: '' });
   let limiti;
   try {
     limiti = await leggiLimiti();
   } catch (err) {
-    if (qui()) paginaErrore(err, { tab: 'classifiche' });
+    if (qui()) paginaErrore(err, { tab: '' });
     return;
   }
   if (!qui()) return;
@@ -417,21 +431,20 @@ export async function vistaLimiti() {
   const ridisegna = (aggiornamento = false) => {
     const seguiti = new Set(limitiSeguiti(limiti).map((l) => l.id));
     disegna(`
-      ${barraTop()}
+      ${barraTop({ indietro: true })}
       <main class="pagina">
-        <h1 class="titolo-pagina">Classifiche</h1>
-        ${menuClassifiche('limiti')}
+        <h1 class="titolo-pagina">Tempi limite</h1>
         <p class="intro">I tempi limite pubblicati: aprili per vedere i tempi, chi li ha già presi (nel Lazio o in Italia) e quanto manca ai tuoi atleti. Scegli quali seguire: nella scheda dei tuoi atleti vedi quanto manca, e quando ne prendono uno ti arriva la notifica.</p>
         ${limiti.length ? `<ul class="elenco elenco-limiti">${limiti.map((l) => `
           <li class="scheda limite-voce">
             <a href="#/limiti/${encodeURIComponent(l.id)}">
-              <b>${esc(l.nome)}</b>
+              <b>${esc(l.nome)}${l.etichetta ? ` ${htmlEtichetta({ corta: l.etichetta, lunga: l.etichettaLunga, colore: l.colore })}` : ''}</b>
               <small>${esc(`Vasca ${l.vasca} m · stagione ${nomeStagione(l.st)} · ${Object.keys(l.t ?? {}).length} tempi`)}</small>
             </a>
             <label class="interruttore"><input type="checkbox" data-segui-limite="${esc(l.id)}" ${seguiti.has(l.id) ? 'checked' : ''}><span>Seguo</span></label>
           </li>`).join('')}</ul>` : '<div class="vuoto"><strong>Ancora nessun tempo limite</strong>Appena vengono pubblicati li trovi qui, con una notifica.</div>'}
       </main>
-      ${tabBar('classifiche')}`, (el) => {
+      ${tabBar('')}`, (el) => {
       el.querySelectorAll('[data-segui-limite]').forEach((x) => x.addEventListener('change', async () => {
         const attuali = new Set(limitiSeguiti(limiti).map((l) => l.id));
         if (x.checked) attuali.add(x.dataset.seguiLimite);
@@ -468,18 +481,18 @@ export function qualificati(righe, l, { c, sx, cat }) {
 
 export async function vistaLimite(id) {
   const qui = () => percorso() === `limiti/${id}`;
-  caricamento('Apro i tempi limite…', { tab: 'classifiche' });
+  caricamento('Apro i tempi limite…', { tab: '' });
   let limiti;
   try {
     limiti = await leggiLimiti();
   } catch (err) {
-    if (qui()) paginaErrore(err, { tab: 'classifiche' });
+    if (qui()) paginaErrore(err, { tab: '' });
     return;
   }
   const l = limiti.find((x) => x.id === id);
   if (!qui()) return;
   if (!l) {
-    disegna(`${barraTop({ indietro: true })}<main class="pagina"><h1 class="titolo-pagina">Tempi limite non trovati</h1><p class="intro">Torna all'<a href="#/limiti">elenco</a>.</p></main>${tabBar('classifiche')}`);
+    disegna(`${barraTop({ indietro: true })}<main class="pagina"><h1 class="titolo-pagina">Tempi limite non trovati</h1><p class="intro">Torna all'<a href="#/limiti">elenco</a>.</p></main>${tabBar('')}`);
     return;
   }
   // Colonne: le categorie (e "tutti") presenti nel set, per sesso.
@@ -530,7 +543,7 @@ export async function vistaLimite(id) {
       const inizio = Date.now();
       const controlla = async () => {
         if (!qui() || idDoc !== idClassifica()) return;
-        const nuovo = await api.leggiClassificaRete(idDoc).catch(() => null);
+        const nuovo = await nuovaSePronta(idDoc, data?.getTime() ?? 0).catch(() => null);
         const quando = nuovo?.agg?.toDate ? nuovo.agg.toDate() : nuovo?.agg ? new Date(nuovo.agg) : null;
         if (nuovo && !nuovo.errore && (quando?.getTime() ?? 0) > (data?.getTime() ?? 0)) {
           stato.cache.set(`classifica:${idDoc}`, { valore: nuovo, quando: Date.now() });
@@ -612,7 +625,7 @@ export async function vistaLimite(id) {
       ${barraTop({ indietro: true })}
       <main class="pagina">
         <h1 class="titolo-pagina" style="font-size:24px">${esc(l.nome)}</h1>
-        <p class="intro">${esc(`Vasca ${l.vasca} m · stagione ${nomeStagione(l.st)}`)}</p>
+        <p class="intro">${esc(`Vasca ${l.vasca} m · stagione ${nomeStagione(l.st)}`)}${l.etichetta ? ` · etichetta ${htmlEtichetta({ corta: l.etichetta, lunga: l.etichettaLunga, colore: l.colore })} sui tempi che li rispettano` : ''}</p>
         <div class="segmenti" role="tablist" aria-label="Sesso">
           ${['M', 'F'].filter((x) => categorieDi(x).length).map((x) => `<button class="segmento" role="tab" data-sx="${x}" aria-selected="${sx === x}">${x === 'M' ? 'Maschi' : 'Femmine'}</button>`).join('')}
         </div>
@@ -644,7 +657,7 @@ export async function vistaLimite(id) {
           ${sezioneQualificati()}
         </section>
       </main>
-      ${tabBar('classifiche')}`, (el) => {
+      ${tabBar('')}`, (el) => {
       el.querySelectorAll('[data-sx]').forEach((b) => b.addEventListener('click', () => {
         sx = b.dataset.sx;
         scelto = null;

@@ -11,6 +11,7 @@ import {
   regoleInTesto, regoleDaTesto, nomeCodice, anniCodice,
 } from './categorie.js';
 import { leggiFileLimiti, leggiTabellaLimiti, righeDaTesto, modelloCsv } from './tabella-limiti.js';
+import { COLORI_ETICHETTA, htmlEtichetta } from './etichette-limiti.js';
 import { GARE, leggiTempo } from './viste-classifiche.js';
 import { cerca, cercaSquadre } from './viste-atleti.js';
 import { eAdmin } from './viste-consigli.js';
@@ -337,7 +338,7 @@ async function limiti() {
     <a class="bottone" href="#/admin?sez=limiti&id=nuovo" style="margin:10px 0 16px">+ Nuovi tempi limite</a>
     ${ordinati.length ? `<ul class="elenco elenco-admin">${ordinati.map((l) => `
       <li class="scheda riga-limite">
-        <a href="#/admin?sez=limiti&id=${encodeURIComponent(l.id)}"><b>${esc(l.nome)}</b><span>${esc(`${nomeStagione(l.st)} · vasca ${l.vasca} m · ${Object.keys(l.t ?? {}).length} tempi`)}</span></a>
+        <a href="#/admin?sez=limiti&id=${encodeURIComponent(l.id)}"><b>${esc(l.nome)}${l.etichetta ? ` ${htmlEtichetta({ corta: l.etichetta, lunga: l.etichettaLunga, colore: l.colore })}` : ''}</b><span>${esc(`${nomeStagione(l.st)} · vasca ${l.vasca} m · ${Object.keys(l.t ?? {}).length} tempi`)}</span></a>
         <span class="stato-consiglio stato-${l.stato === 'pubblicato' ? 'fatto' : l.stato === 'bozza' ? 'nuovo' : 'letto'}">${esc({ bozza: 'Bozza', 'da-notificare': 'In pubblicazione', pubblicato: 'Pubblicato' }[l.stato] ?? l.stato)}</span>
       </li>`).join('')}</ul>` : '<p class="nota">Ancora nessuno.</p>'}`), null, { classeBody: 'senza-tab' });
 }
@@ -346,7 +347,7 @@ function editorLimite(l) {
   const corrente = Number(stagioneCorrente());
   const nuovo = !l;
   const dati = {
-    nome: l?.nome ?? '', st: String(l?.st ?? corrente), vasca: Number(l?.vasca ?? 25), t: { ...(l?.t ?? {}) }, stato: l?.stato ?? 'bozza',
+    nome: l?.nome ?? '', etichetta: l?.etichetta ?? '', etichettaLunga: l?.etichettaLunga ?? '', colore: l?.colore ?? 'arancio', st: String(l?.st ?? corrente), vasca: Number(l?.vasca ?? 25), t: { ...(l?.t ?? {}) }, stato: l?.stato ?? 'bozza',
   };
   const usate = new Set(Object.keys(dati.t).map((k) => k.split('|')[2]));
   let colonne = COLONNE.filter((c) => usate.has(c));
@@ -363,6 +364,14 @@ function editorLimite(l) {
           <label class="campo">Stagione<select name="st">${[corrente + 1, corrente, corrente - 1].map((x) => `<option value="${x}" ${String(x) === dati.st ? 'selected' : ''}>${nomeStagione(x)}</option>`).join('')}</select></label>
           <label class="campo">Vasca<select name="vasca">${[25, 50].map((v) => `<option value="${v}" ${v === dati.vasca ? 'selected' : ''}>${v} m</option>`).join('')}</select></label>
         </div>
+        <div class="riga-campi">
+          <label class="campo">Etichetta corta (facoltativa)<input name="etichetta" maxlength="12" value="${esc(dati.etichetta)}" placeholder="Es. ITA, CRITERIA, REG"></label>
+          <label class="campo">Etichetta intera<input name="etichettaLunga" maxlength="60" value="${esc(dati.etichettaLunga)}" placeholder="${esc(dati.nome || 'Es. Qualificato agli Italiani')}"></label>
+        </div>
+        <div class="scelta-colore" role="radiogroup" aria-label="Colore dell'etichetta">
+          ${COLORI_ETICHETTA.map(([c, nome]) => `<label><input type="radio" name="colore" value="${c}" ${dati.colore === c ? 'checked' : ''}><span class="badge badge-limite colore-${c}">${esc(dati.etichetta || nome)}</span></label>`).join('')}
+        </div>
+        <p class="nota" style="margin-top:-6px">Se scrivi l'etichetta corta, compare come PB e SB accanto a ogni tempo che rispetta questi limiti (stessa stagione e vasca, gara, sesso e categoria dell'atleta), anche per i tempi già nuotati; dentro la scheda del tempo si vede quella intera (vuota = il nome dei limiti). I colori di PB, SB e "da staffetta" non si possono scegliere. Corta vuota: nessuna etichetta.</p>
         <section class="carica-file">
           <b>Carica da file</b>
           <p class="nota">Un file Excel (.xlsx) o CSV con una riga per gara e sesso e una colonna per categoria. Scarica il modello, compilalo e ricaricalo: si riempie tutto da solo.</p>
@@ -405,6 +414,9 @@ function editorLimite(l) {
       const f = el.querySelector('form');
       const leggiCampi = () => {
         dati.nome = f.nome.value.trim();
+        dati.etichetta = f.etichetta.value.trim().slice(0, 12);
+        dati.etichettaLunga = f.etichettaLunga.value.trim().slice(0, 60);
+        dati.colore = f.querySelector('[name="colore"]:checked')?.value ?? 'arancio';
         dati.st = f.st.value;
         dati.vasca = Number(f.vasca.value);
         el.querySelectorAll('[data-cella]').forEach((x) => {
@@ -480,7 +492,7 @@ function editorLimite(l) {
         const stato2 = dati.stato === 'pubblicato' ? 'pubblicato' : pubblica ? 'da-notificare' : 'bozza';
         try {
           const id = await conAttesa(e.submitter, () => api.salvaLimite(nuovo ? null : l.id, {
-            nome: dati.nome, st: dati.st, vasca: dati.vasca, t: dati.t, stato: stato2,
+            nome: dati.nome, etichetta: dati.etichetta, etichettaLunga: dati.etichettaLunga, colore: dati.colore, st: dati.st, vasca: dati.vasca, t: dati.t, stato: stato2,
           }));
           stato.cache.delete('limiti');
           avviso(stato2 === 'da-notificare' ? 'Pubblicati: la notifica parte entro 5 minuti.' : 'Salvato.');

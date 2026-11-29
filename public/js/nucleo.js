@@ -169,6 +169,7 @@ export const ICONE = {
   info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>'),
   indietro: svg('<path d="M15 18l-6-6 6-6"/>'),
   ingranaggio: svg('<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2.4"/><circle cx="10" cy="17" r="2.4"/>'),
+  casa: svg('<path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/><path d="M10 20v-6h4v6"/>'),
   cuore: svg('<path d="M12 21s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.6-7 10-7 10z"/>'),
   cronometro: svg('<circle cx="12" cy="14" r="7"/><path d="M12 14V10M10 3h4M12 3v4"/>'),
   barre: svg('<path d="M5 20V10M12 20V4M19 20v-7"/>'),
@@ -206,17 +207,17 @@ export function barraTop({ indietro = false, titolo = '', azioni = '' } = {}) {
   const sinistra = indietro
     ? `<button class="tasto-icona" data-azione="indietro" aria-label="Indietro">${ICONE.indietro}</button>
        ${titolo ? `<span class="titolo-barra">${esc(titolo)}</span>` : '<span class="spazio"></span>'}`
-    : `<a class="logo" href="#/" aria-label="Cloro, vai a Per te">${tessera()}<span class="logo-parola">cloro</span></a>${ETICHETTA_BETA}<span class="spazio"></span>`;
+    : `<a class="logo" href="#/" aria-label="Cloro, vai alla Home">${tessera()}<span class="logo-parola">cloro</span></a>${ETICHETTA_BETA}<span class="spazio"></span>`;
   return `
     ${modoDemo ? `<p class="striscia-demo">Anteprima con dati di esempio${configurato ? '' : ': Firebase non collegato'}</p>` : ''}
     <header class="barra-top">${sinistra}${azioni}</header>`;
 }
 
 const SCHEDE = [
-  { id: '', nome: 'Per te', icona: 'cuore' },
+  { id: '', nome: 'Home', icona: 'casa' },
   { id: 'gare', nome: 'Gare', icona: 'cronometro' },
   { id: 'classifiche', nome: 'Classifiche', icona: 'barre' },
-  { id: 'atleti', nome: 'Atleti', icona: 'persone' },
+  { id: 'atleti', nome: 'Cerca', icona: 'cerca' },
 ];
 
 /** Barra delle sezioni in basso. `attiva` è l'id della sezione. */

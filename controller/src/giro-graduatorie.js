@@ -15,6 +15,7 @@ import { giroGraduatorie } from './graduatorie.js';
 import { giroStorico, creaChiedi } from './storico.js';
 import { giornoQuota } from './tempi.js';
 import { caricaPrivato } from './nascosti.js';
+import { comprimiVecchieClassifiche } from './classifiche.js';
 
 // Il piano gratuito di Firestore permette 20.000 scritture al giorno (il giorno finisce alle 9 italiane):
 // ci si ferma prima di questa soglia, contando anche quelle del controllore.
@@ -114,6 +115,14 @@ async function principale() {
         }
       } catch (e) {
         annota('warning', `Conteggio di atleti e squadre non fatto: ${e.message}`);
+      }
+    }
+    // Da COMPRESSE_DAL, di notte: le classifiche su richiesta scritte prima diventano compresse (una volta sola).
+    if (lavoro === 'notte' && rtdb) {
+      try {
+        await comprimiVecchieClassifiche({ rtdb, adesso, log: (t) => annota('notice', t) });
+      } catch (e) {
+        annota('warning', `Classifiche da comprimere: ${e.message}`);
       }
     }
     esitoGiro = { ok: true };

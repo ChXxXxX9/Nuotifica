@@ -18,6 +18,7 @@ import { riempiPosizioni } from './posizioni.js';
 import { riempiAnnata } from './annata.js';
 import { tastoInfo } from './spiegazioni.js';
 import { riferimentiIndice, indiceAtleta, esordienteIndice } from './indice-uso.js';
+import { preparaEtichette, etichetteLimiti, htmlEtichette } from './etichette-limiti.js';
 
 export const MAX_SEGUITI = 10;
 
@@ -249,11 +250,12 @@ export async function vistaAtleti() {
   disegna(`
     ${barraTop()}
     <main class="pagina">
-      <h1 class="titolo-pagina">Atleti</h1>
+      <h1 class="titolo-pagina">Cerca</h1>
+      <p class="intro" style="margin-top:-4px">Atleti e squadre di tutta Italia.</p>
       <label class="cerca">
-        <span class="nascosto">Cerca un atleta</span>
+        <span class="nascosto">Cerca un atleta o una squadra</span>
         ${ICONE.cerca}
-        <input type="search" placeholder="Atleta o squadra" autocomplete="off" enterkeyhint="search" value="${esc(testoPrima)}">
+        <input type="search" placeholder="Nome di un atleta o di una squadra" autocomplete="off" enterkeyhint="search" value="${esc(testoPrima)}">
       </label>
       <div data-risultati></div>
       ${seguiti.length ? `
@@ -263,7 +265,7 @@ export async function vistaAtleti() {
         </section>` : ''}
       <a class="richiamo richiamo-secondario" href="#/squadre" style="margin-top:18px">
         ${ICONE.squadra ?? ICONE.atleti ?? ''}
-        <span><strong>Squadre</strong><small>Componenti, migliori tempi di sempre e di ogni stagione, staffette.</small></span>
+        <span><strong>Tutte le squadre</strong><small>Sfoglia le società per regione: componenti, migliori tempi, staffette.</small></span>
       </a>
       <p class="nota" style="margin-top:18px">Ci sono gli atleti di tutta Italia con il migliore tempo di ogni stagione, più quelli delle gare che leggiamo. Le stagioni più vecchie stanno arrivando.</p>
     </main>
@@ -285,8 +287,9 @@ export async function vistaAtleti() {
         const [trovati, squadre] = await Promise.all([cerca(testo), cercaSquadre(testo).catch(() => [])]);
         if (mio !== giro) return;
         box.innerHTML = trovati.length || squadre.length
-          ? `<ul class="elenco risultati-ricerca">${squadre.map(voceSquadra).join('')}${trovati.map((v) => `
-              <li><a href="#/atleta/${encodeURIComponent(v.k)}"><b>${esc(v.n)}</b><small>${esc([v.y, v.s, v.reg && v.reg !== '12' ? REGIONI[v.reg] : ''].filter(Boolean).join(' · '))}</small></a></li>`).join('')}</ul>`
+          ? `${squadre.length ? `<h2 class="titolo-risultati">Squadre</h2><ul class="elenco risultati-ricerca">${squadre.map(voceSquadra).join('')}</ul>` : ''}
+            ${trovati.length ? `<h2 class="titolo-risultati">Atleti</h2><ul class="elenco risultati-ricerca">${trovati.map((v) => `
+              <li><a href="#/atleta/${encodeURIComponent(v.k)}"><b>${esc(v.n)}</b><small>${esc([v.y, v.s, v.reg && v.reg !== '12' ? REGIONI[v.reg] : ''].filter(Boolean).join(' · '))}</small></a></li>`).join('')}</ul>` : ''}`
           : '<div class="vuoto"><strong>Nessuno trovato</strong>Prova con il cognome (o il nome della squadra). Stiamo caricando tutta Italia: se manca qualcuno, arriva a breve.</div>';
       } catch (err) {
         if (mio === giro) box.innerHTML = `<p class="errore">${esc(err.message)}</p>`;
@@ -361,6 +364,9 @@ function grafico(punti) {
 export async function vistaAtleta(k) {
   const qui = () => percorso() === `atleta/${encodeURIComponent(k)}` || percorso() === `atleta/${k}`;
   if (!giaInCache(`atleta:${k}`)) caricamento('Apro la scheda…');
+  // I riferimenti dell'Indice Cloro e le etichette dei tempi limite arrivano insieme alla scheda, non dopo.
+  const rifIndice = riferimentiIndice().catch(() => null);
+  const etichettePronte = preparaEtichette();
   let a;
   try {
     a = await leggiAtleta(k);
@@ -407,8 +413,13 @@ export async function vistaAtleta(k) {
   const aperti = new Set();
   const st = stagioneCorrente();
   // Indice Cloro della stagione in corso (se non ha ancora tempi, quello della scorsa), per tutti, Esordienti compresi.
-  const indice = indiceAtleta(risultati, a, await riferimentiIndice().catch(() => null));
+  const [rif] = await Promise.all([rifIndice, etichettePronte]);
+  const indice = indiceAtleta(risultati, a, rif);
   if (!qui()) return;
+  // Etichette dei tempi limite di un tempo dell'atleta (es. "Italiani").
+  const limitiDi = (x) => etichetteLimiti({
+    t: x.t, c: x.c, v: x.v, sx: a.sx, y: a.y, d: x.d, tp: x.tp,
+  });
   const esordiente = indice && esordienteIndice(a, indice.st);
 
   /* Scheda di una prestazione: la stessa delle gare (parziali, punti, posizioni, indice annata). */
@@ -420,8 +431,9 @@ export async function vistaAtleta(k) {
     nomeBatt: [x.cat, `vasca ${x.v} m`].filter(Boolean).join(' · '),
     rif: [`atleta ${k}`, nomeGara(x.c, { breve: true }), `vasca ${x.v}`, x.d, x.t ? tempo(x.t) : x.x, x.g ? `gara ${x.g}` : x.gn].filter(Boolean).join(' · '),
     nota: x.tp ? `<p class="nota-tipo">${esc(fraseTipo(x.tp, x.og))}</p>` : '',
+    etichette: limitiDi(x),
     extra: `<p class="nota" style="margin:8px 0 0">${esc([giorno(x.d), x.gn, x.f === 1 ? 'migliore della stagione dalle graduatorie' : ''].filter(Boolean).join(' · '))}</p>
-      ${x.ci ? `<a class="bottone bottone-secondario bottone-piccolo" style="margin-top:10px" href="#/gara/${encodeURIComponent(x.g)}?c=${encodeURIComponent(x.ci)}&e=${encodeURIComponent(x.c)}">Apri la gara</a>`
+      ${x.ci ? `<a class="bottone bottone-secondario bottone-piccolo" style="margin-top:10px" href="#/gara/${encodeURIComponent(x.g)}?c=${encodeURIComponent(x.ci)}&e=${encodeURIComponent(x.c)}&a=${encodeURIComponent(k)}">Apri la gara</a>`
     : /^n\d+$/.test(x.g ?? '') ? '<span data-apri-gara></span>' : ''}`,
   });
   const riempiDettaglio = (box, x) => {
@@ -436,7 +448,7 @@ export async function vistaAtleta(k) {
     conCache(`gara:${x.g}`, (fresco) => api.leggiGara(x.g, fresco), { durata: 600_000 }).then((g) => {
       if (!g || !posto.isConnected) return;
       const e = x.tp && x.og ? x.og : x.c;
-      posto.outerHTML = `<a class="bottone bottone-secondario bottone-piccolo" style="margin-top:10px" href="#/gara/${encodeURIComponent(x.g)}?e=${encodeURIComponent(e)}">${x.tp === 'f' ? 'Apri la staffetta' : x.tp === 'p' ? 'Apri la gara intera' : 'Apri la gara'}</a>`;
+      posto.outerHTML = `<a class="bottone bottone-secondario bottone-piccolo" style="margin-top:10px" href="#/gara/${encodeURIComponent(x.g)}?e=${encodeURIComponent(e)}&a=${encodeURIComponent(k)}">${x.tp === 'f' ? 'Apri la staffetta' : x.tp === 'p' ? 'Apri la gara intera' : 'Apri la gara'}</a>`;
     }).catch(() => {});
   };
 
@@ -467,6 +479,7 @@ export async function vistaAtleta(k) {
             <span class="etichette" style="display:flex;gap:6px">
               ${x.tp ? `<span class="badge badge-tipo">${esc(etichettaTipo(x.tp))}</span>` : ''}
               ${x.b ? `<span class="badge ${x.b === 'PB' ? 'badge-pb' : 'badge-sb'}">${x.b}</span>` : ''}
+              ${htmlEtichette(limitiDi(x))}
               ${x.b === 'PB' && x.dp ? `<span class="punti">${esc(differenza(x.dp))}</span>` : (x.pt ? `<span class="punti">${x.pt} pt</span>` : '')}
             </span>
           </span>
@@ -538,6 +551,7 @@ export async function vistaAtleta(k) {
                   <b>${esc(tempo(x.t))}</b>
                   <span>${esc(giorno(x.d))}${x.pt ? ` · ${x.pt} pt` : ''}</span>
                   ${x.tp ? `<span class="badge badge-tipo">${esc(etichettaTipo(x.tp))}</span>` : ''}
+                  ${limitiDi(x).length ? `<span class="etichette-personale">${htmlEtichette(limitiDi(x))}</span>` : ''}
                 </button>`).join('')}
             </div>
             ${g ? `

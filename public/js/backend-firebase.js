@@ -1,5 +1,6 @@
 // Collegamento a Firebase (Auth, Firestore, Cloud Messaging) con l'SDK ufficiale dal CDN di Google.
 import { impronta } from './impronta.js';
+import { scomprimiTesto } from './scomprimi.js';
 
 const V = '12.19.0';
 const CDN = `https://www.gstatic.com/firebasejs/${V}`;
@@ -35,7 +36,11 @@ function messaggioErrore(e) {
 // Copie sul telefono delle letture dal Realtime Database (il service worker non le cancella).
 const COPIE_RTDB = 'cloro-rtdb';
 
-export async function creaBackendFirebase(config) {
+/**
+ * `conAccesso`: sul telefono c'è la copia di chi ha già fatto l'accesso (vedi app.js). Serve solo a
+ * decidere se preparare subito la finestra nascosta di Google per l'accesso (vedi sotto).
+ */
+export async function creaBackendFirebase(config, { conAccesso = false } = {}) {
   // App Check (reCAPTCHA): solo se c'è la chiave e non in prova sul computer.
   const chiaveAppCheck = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? '' : (config.appCheck?.chiave ?? '');
   const [{ initializeApp }, A, F, AC] = await Promise.all([
@@ -72,8 +77,42 @@ export async function creaBackendFirebase(config) {
       return {};
     }
   };
-  const auth = A.getAuth(app);
+  // Accesso. Su telefoni e Safari Firebase carica a ogni apertura, e prima di dire chi è entrato, la
+  // finestra nascosta che serve solo per entrare con Google: l'accesso (e quindi ogni lettura) aspettava di
+  // più (nella prova del 29/11, telefono medio e 4G: 0,73 s invece di 0,40 s; con rete lenta di più). Chi
+  // ha già fatto l'accesso non la usa: per lui si carica solo se serve. Per chi deve entrare si prepara come
+  // prima (il tasto Google deve aprire la finestra subito). Il resto è uguale a getAuth(): stesse memorie e
+  // stesso modo di entrare con Google.
+  let risolutoreGoogle = null;
+  class GoogleQuandoServe extends A.browserPopupRedirectResolver {
+    constructor() {
+      super();
+      risolutoreGoogle = this;
+    }
+
+    // eslint-disable-next-line class-methods-use-this
+    get _shouldInitProactively() {
+      return !conAccesso && super._shouldInitProactively;
+    }
+  }
+  let auth;
+  try {
+    auth = A.initializeAuth(app, {
+      persistence: [A.indexedDBLocalPersistence, A.browserLocalPersistence, A.browserSessionPersistence],
+      popupRedirectResolver: GoogleQuandoServe,
+    });
+  } catch {
+    auth = A.getAuth(app);
+  }
   auth.languageCode = 'it';
+  /** Prepara la finestra di Google (per chi deve entrare, se all'apertura non era stata preparata). */
+  const preparaGoogle = () => {
+    try {
+      risolutoreGoogle?._initialize?.(auth)?.catch?.(() => {});
+    } catch { /* si prepara quando si tocca il tasto */ }
+  };
+  /** Le letture con il token di chi è entrato aspettano che Firebase sappia chi è (all'apertura). */
+  const accessoPronto = () => (auth.authStateReady ? auth.authStateReady().catch(() => {}) : Promise.resolve());
   // Copia dei dati sul telefono (IndexedDB): le pagine già viste si riaprono subito, anche offline.
   let db;
   try {
@@ -141,13 +180,28 @@ export async function creaBackendFirebase(config) {
    */
   // Classifiche su richiesta: id "stagione-vasca-gara-sesso-regione-categoria" (sei pezzi).
   const suRichiesta = (id) => String(id).split('-').length === 6;
-  const comeClassifica = (x) => (x ? { ...x, righe: x.righe ? String(x.righe).split('~') : [] } : null);
+  // Dal 2/12/2026 il controllore le scrive compresse ({ agg, z }, vedi controller/src/compressione.js); quelle
+  // di prima hanno le righe in chiaro. Tutte e due diventano { agg, righe: [...], b, bd, p, parziale, errore }.
+  const comeClassifica = async (x) => {
+    if (!x) return null;
+    let doc = x;
+    if (typeof x.z === 'string') {
+      const { z, ...resto } = x;
+      doc = { ...JSON.parse(await scomprimiTesto(z)), ...resto };
+    }
+    return { ...doc, righe: doc.righe ? String(doc.righe).split('~') : [] };
+  };
 
-  async function leggiRtdb(percorso, parametri = {}, { veloce = false, fresco } = {}) {
+  /**
+   * `ancoraBuona(copia)`: se c'è e risponde sì (per esempio perché la data della classifica è la stessa),
+   * la copia sul telefono è ancora quella giusta e il dato intero non si riscarica.
+   */
+  async function leggiRtdb(percorso, parametri = {}, { veloce = false, fresco, ancoraBuona } = {}) {
     if (!config.rtdb) return null;
     const indirizzo = `${config.rtdb}/${percorso.split('/').map(encodeURIComponent).join('/')}.json`;
     const chiaveCopia = `${indirizzo}?${new URLSearchParams(parametri)}`;
     const dallaRete = async () => {
+      await accessoPronto();
       const utente = auth.currentUser;
       if (!utente) throw Object.assign(new Error('Accedi per vedere i dati.'), { code: 'permission-denied' });
       const [token, intestazioni] = await Promise.all([utente.getIdToken(), intestazioniAppCheck()]);
@@ -173,9 +227,11 @@ export async function creaBackendFirebase(config) {
       try {
         const copia = await (await (await caches.open(COPIE_RTDB)).match(chiaveCopia))?.json();
         if (copia !== undefined) {
-          dallaRete().then((nuovo) => {
+          (async () => {
+            if (ancoraBuona && await ancoraBuona(copia).catch(() => false)) return;
+            const nuovo = await dallaRete();
             if (fresco && JSON.stringify(nuovo) !== JSON.stringify(copia)) fresco(nuovo);
-          }).catch(() => {});
+          })().catch(() => {});
           return copia;
         }
       } catch { /* niente copia */ }
@@ -189,6 +245,7 @@ export async function creaBackendFirebase(config) {
    */
   const RADICE = `projects/${config.firebase.projectId}/databases/(default)/documents`;
   async function firestoreRest(metodo, percorso, corpo) {
+    await accessoPronto();
     const utente = auth.currentUser;
     if (!utente) throw Object.assign(new Error('permission-denied'), { code: 'permission-denied' });
     const [token, intestazioni] = await Promise.all([utente.getIdToken(), intestazioniAppCheck()]);
@@ -225,13 +282,19 @@ export async function creaBackendFirebase(config) {
     demo: false,
 
     seguiAccesso(callback) {
-      return A.onAuthStateChanged(auth, (u) => callback(u ? {
-        uid: u.uid,
-        email: u.email,
-        nome: u.displayName,
-        verificata: u.emailVerified,
-        conGoogle: u.providerData.some((p) => p.providerId === 'google.com'),
-      } : null));
+      return A.onAuthStateChanged(auth, (u) => {
+        if (!u) preparaGoogle();
+        try {
+          if (!performance.getEntriesByName('cloro:accesso').length) performance.mark('cloro:accesso');
+        } catch { /* misura facoltativa */ }
+        callback(u ? {
+          uid: u.uid,
+          email: u.email,
+          nome: u.displayName,
+          verificata: u.emailVerified,
+          conGoogle: u.providerData.some((p) => p.providerId === 'google.com'),
+        } : null);
+      });
     },
 
     async prendiErroreAccesso() {
@@ -369,6 +432,16 @@ export async function creaBackendFirebase(config) {
 
     leggiCategoria: (id, doc, fresco) => avvolgi(() => leggiVeloce(F.doc(db, 'gare', id, 'categorie', doc), (s) => s.data(), fresco)),
 
+    /** Gara e categoria lette dal server, senza la copia sul telefono (tasto Aggiorna e aggiornamento in diretta). */
+    leggiGaraRete: (id) => avvolgi(async () => {
+      const snap = await F.getDocFromServer(F.doc(db, 'gare', id));
+      return snap.exists() ? { id, ...snap.data() } : null;
+    }),
+    leggiCategoriaRete: (id, doc) => avvolgi(async () => {
+      const snap = await F.getDocFromServer(F.doc(db, 'gare', id, 'categorie', doc));
+      return snap.exists() ? snap.data() : null;
+    }),
+
     leggiAtleta: (k, fresco) => avvolgi(() => leggiVeloce(F.doc(db, 'atleti', k), (s) => s.data(), fresco)),
 
     leggiIndice: (lettera) => avvolgi(async () => (await leggiVeloce(F.doc(db, 'indici', lettera), (s) => s.data().l ?? [])) ?? []),
@@ -387,8 +460,8 @@ export async function creaBackendFirebase(config) {
     /** Riassunto di una squadra (leggero): componenti, migliori di sempre, punti di sempre. */
     leggiRiassuntoSquadra: (id) => avvolgi(async () => {
       const x = await leggiRtdb(`sqx/${id}`, {}, { veloce: true });
-      // Copia sul telefono di prima del nuovo Indice Cloro (senza ic3): si prende subito quella della rete.
-      return x && x.ic3 === undefined ? (await leggiRtdb(`sqx/${id}`).catch(() => null)) ?? x : x;
+      // Copia sul telefono di prima dell'Indice Cloro di sempre nuovo (senza isq): si prende subito quella della rete.
+      return x && x.isq === undefined ? (await leggiRtdb(`sqx/${id}`).catch(() => null)) ?? x : x;
     }),
 
     /** Una sola stagione di una squadra. */
@@ -733,10 +806,27 @@ export async function creaBackendFirebase(config) {
      * Classifica: quelle del Lazio preparate di notte stanno in Firestore (id "stagione-vasca-gara-sesso");
      * quelle su richiesta (Italia e regioni, id con regione e categoria) nel Realtime Database, intere.
      */
-    leggiClassifica: (id, fresco) => avvolgi(async () => {
+    /** `nascosto(k)`: se un atleta della copia sul telefono è stato nascosto nel frattempo, la copia si rifà. */
+    leggiClassifica: (id, fresco, { nascosto } = {}) => avvolgi(async () => {
       if (!suRichiesta(id)) return leggiVeloce(F.doc(db, 'classifiche', id), (s) => s.data(), fresco);
-      return comeClassifica(await leggiRtdb(`cl/${id}`, {}, { veloce: true, fresco: fresco && ((nuovo) => fresco(comeClassifica(nuovo))) }));
+      // Una classifica pesa fino a 600 KB: la copia sul telefono si riscarica solo se la sua data è cambiata.
+      return comeClassifica(await leggiRtdb(`cl/${id}`, {}, {
+        veloce: true,
+        fresco: fresco && ((nuovo) => comeClassifica(nuovo).then(fresco).catch(() => {})),
+        ancoraBuona: async (copia) => {
+          if (!copia?.agg || (await leggiRtdb(`cl/${id}/agg`)) !== copia.agg) return false;
+          if (!nascosto) return true;
+          const doc = await comeClassifica(copia);
+          return !doc.righe.some((r) => nascosto(String(r).split('|', 1)[0]));
+        },
+      }));
     }),
+
+    /**
+     * Solo la data di una classifica su richiesta (pochi byte), per vedere se è pronta o cambiata senza
+     * scaricarla tutta: null se non c'è ancora, undefined se non si sa (classifiche della notte).
+     */
+    leggiAggClassifica: (id) => avvolgi(async () => (suRichiesta(id) ? (await leggiRtdb(`cl/${id}/agg`)) ?? null : undefined)),
 
     /** Lettura senza copia locale (per vedere se una classifica chiesta è pronta). */
     leggiClassificaRete: (id) => avvolgi(async () => {

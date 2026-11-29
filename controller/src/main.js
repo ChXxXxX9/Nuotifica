@@ -348,7 +348,7 @@ async function principale() {
   // 2. Gare in diretta (un problema qui non deve fermare gli avvisi, e viceversa).
   try {
     const esito = await aggiornaGare({
-      db, fonti, scarica, invio, sito, adesso,
+      db, rtdb, fonti, scarica, invio, sito, adesso,
       puoScrivere: () => giaScritte + db.conta.scritture < TETTO_SCRITTURE,
     });
     if (esito.staffette?.length) await salvaStaffette({ db, rtdb, staffette: esito.staffette });
