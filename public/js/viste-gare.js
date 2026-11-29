@@ -4,7 +4,7 @@ import {
   percorso, parametriHash, memoria, avviso, radice,
 } from './nucleo.js';
 import {
-  tempo, differenza, nomeGara, periodo, mese, metri, velocita, oggi, stagioneDi, codici, nomeCodice,
+  tempo, differenza, nomeGara, periodo, mese, metri, velocita, oggi, stagioneDi, codici, nomeCodice, ordineGara,
 } from './formato.js';
 import { codiciPerSesso } from './categorie.js';
 import { seguiAtleta, eSeguito } from './viste-atleti.js';
@@ -322,7 +322,7 @@ export function schedaRisultato({
         <div>
           <span class="dettaglio-tempo">${r.t ? esc(tempo(r.t)) : esc(r.x ?? '–')}</span>
           ${r.b ? `<span class="badge ${r.b === 'PB' ? 'badge-pb' : 'badge-sb'}">${r.b === 'PB' ? 'PERSONALE' : 'STAGIONALE'}</span>` : ''}
-          ${htmlEtichette(etichette)}
+          ${htmlEtichette(etichette, { lunga: true })}
         </div>
         <span class="dettaglio-dove">${esc([nomeBatt ?? (batteria ? `Batteria ${batteria}` : ''), r.c ? `corsia ${r.c}` : ''].filter(Boolean).join(' · '))}</span>
       </div>
@@ -594,6 +594,7 @@ export async function vistaGara(id) {
           <h1>${esc(gara.nome)}</h1>
           ${sede ? `<p class="sottotitolo" style="margin-top:4px">${esc(sede)}</p>` : ''}
         </div>
+        <a class="bottone bottone-secondario bottone-piccolo link-squadre-gara" href="${esc(indirizzoSquadre())}">Squadre in gara</a>
         <nav class="chips" aria-label="Categorie">
           ${categorie.map((c) => `<button class="chip" data-c="${esc(c.id)}" aria-pressed="${c.id === cat.id}">${esc(c.nome)}</button>`).join('')}
         </nav>
@@ -682,6 +683,117 @@ export async function vistaGara(id) {
       ${tabBar('gare')}`);
   };
 
+  /** Indirizzo delle squadre in gara (del concentramento, se ce ne sono più di uno). */
+  const indirizzoSquadre = (squadra = '') => {
+    const z = sedeDi();
+    return `#/gara/${encodeURIComponent(id)}?${new URLSearchParams({ ...(z ? { z } : {}), s: 'squadre', ...(squadra ? { sq: squadra } : {}) })}`;
+  };
+  /** Indirizzo di una gara (evento) della pagina: categoria e codice, nel concentramento. */
+  const indirizzoEvento = (c, codice) => {
+    const z = sedeDi();
+    return `#/gara/${encodeURIComponent(id)}?${new URLSearchParams({ ...(z ? { z } : {}), c, e: codice, v: 'batterie' })}`;
+  };
+
+  /**
+   * Squadre in gara: tutte le società del concentramento, poi gli atleti di una con le loro gare (ognuna porta
+   * alla sua gara). Servono le categorie del concentramento: si leggono solo quelle (una volta per sede).
+   */
+  const mostraSquadre = async (sede) => {
+    const squadraScelta = parametriHash().get('sq') ?? '';
+    const testa = `
+      ${barraTop({ indietro: true })}
+      <main class="pagina">
+        <div class="testa-gara stato-${statoGara(gara)}">
+          <div class="riga"><span class="sottotitolo">${esc([gara.luogo, periodo(gara.dal, gara.al), gara.vasca ? `vasca ${gara.vasca} m` : ''].filter(Boolean).join(' · '))}</span>${etichettaStato(gara)}</div>
+          <h1>${esc(gara.nome)}</h1>
+          ${sede ? `<p class="sottotitolo" style="margin-top:4px">${esc(sede)}</p>` : ''}
+        </div>`;
+    disegna(`${testa}<p class="caricamento" role="status">Carico le squadre…</p></main>${tabBar('gare')}`);
+    let letti;
+    try {
+      const tutti = categorie.flatMap((c) => c.docs.map((d) => ({ c, d })));
+      const prefisso = (d) => String(d).split('~')[0];
+      const sedeDi2 = new Map();
+      for (const { d } of tutti) {
+        const x = giaInCache(`cat:${id}:${d}`);
+        if (x?.sede) sedeDi2.set(prefisso(d), x.sede);
+      }
+      const daLeggere = tutti.filter(({ d }) => !sede || !sedeDi2.has(prefisso(d)) || sedeDi2.get(prefisso(d)) === sede);
+      letti = (await Promise.all(daLeggere.map(({ c, d }) => leggiCategoriaCache(id, d, durata).then((x) => ({ c, x })))))
+        .filter(({ x }) => x && (!sede || x.sede === sede));
+    } catch (err) {
+      if (qui()) paginaErrore(err);
+      return;
+    }
+    if (!qui()) return;
+    const squadre = new Map();
+    for (const { c, x } of letti) {
+      for (const ev of x.eventi ?? []) {
+        const conTurni = new Set((ev.b ?? []).map((b) => b.tu)).size > 1;
+        for (const b of ev.b ?? []) {
+          for (const r of b.r ?? []) {
+            if (!r.s) continue;
+            if (!squadre.has(r.s)) squadre.set(r.s, { n: r.s, atleti: new Map(), staffette: [] });
+            const sq = squadre.get(r.s);
+            const voce = {
+              c: ev.c, cat: c.id, catNome: c.nome, t: r.t, x: r.x, b: r.b, d: b.d, batt: nomeBatteria(b, conTurni),
+              limiti: etichetteLimiti({
+                t: r.t, c: ev.c, v: gara.vasca, sx: x.sx, y: r.y, d: b.d,
+              }),
+            };
+            if (/x/i.test(ev.c)) {
+              sq.staffette.push(voce);
+              continue;
+            }
+            const chi = r.k || `${r.n}|${r.y ?? ''}`;
+            if (!sq.atleti.has(chi)) sq.atleti.set(chi, { k: r.k, n: r.n, y: r.y, gare: [] });
+            sq.atleti.get(chi).gare.push(voce);
+          }
+        }
+      }
+    }
+    const rigaGara = (g) => `
+      <li><a class="riga-gara-squadra" href="${esc(indirizzoEvento(g.cat, g.c))}">
+        <span class="cosa"><b>${esc(nomeGara(g.c, { breve: true }))}</b><small>${esc([g.catNome, g.batt, g.d ? periodo(g.d) : ''].filter(Boolean).join(' · '))}</small></span>
+        <span class="quanto">${g.t ? `<b>${esc(tempo(g.t))}</b>` : `<b class="stato">${esc(g.x ?? '–')}</b>`}${g.b ? `<span class="badge ${g.b === 'PB' ? 'badge-pb' : 'badge-sb'}">${g.b}</span>` : ''}${htmlEtichette(g.limiti)}</span>
+      </a></li>`;
+    const ordinaGare = (a, b) => ordineGara(a.c) - ordineGara(b.c) || String(a.d ?? '').localeCompare(String(b.d ?? ''));
+    const sq = squadraScelta ? squadre.get(squadraScelta) : null;
+    if (sq) {
+      const atleti = [...sq.atleti.values()].sort((a, b) => a.n.localeCompare(b.n, 'it'));
+      disegna(`${testa}
+        <p style="margin-top:12px"><a href="${esc(indirizzoSquadre())}">← Tutte le squadre in gara</a></p>
+        <h2 class="evento-titolo">${esc(sq.n)}</h2>
+        <p class="sottotitolo">${atleti.length} ${atleti.length === 1 ? 'atleta' : 'atleti'}${sq.staffette.length ? ` · ${sq.staffette.length} ${sq.staffette.length === 1 ? 'staffetta' : 'staffette'}` : ''}</p>
+        <ul class="elenco atleti-in-gara">${atleti.map((a) => `
+          <li class="scheda">
+            ${a.k ? `<a class="chi" href="#/atleta/${encodeURIComponent(a.k)}"><b>${esc(a.n)}</b><small>${esc([a.y, 'scheda atleta'].filter(Boolean).join(' · '))}</small></a>` : `<span class="chi"><b>${esc(a.n)}</b><small>${esc(a.y ?? '')}</small></span>`}
+            <ul class="gare-in-gara">${[...a.gare].sort(ordinaGare).map(rigaGara).join('')}</ul>
+          </li>`).join('')}
+          ${sq.staffette.length ? `<li class="scheda"><span class="chi"><b>Staffette</b></span><ul class="gare-in-gara">${[...sq.staffette].sort(ordinaGare).map(rigaGara).join('')}</ul></li>` : ''}
+        </ul>
+        <p class="nota" style="margin-top:12px">Tocca una gara per aprirla.</p>
+      </main>${tabBar('gare')}`);
+      return;
+    }
+    const elenco = [...squadre.values()].map((x) => ({
+      ...x, nAtleti: x.atleti.size, nGare: [...x.atleti.values()].reduce((t, a) => t + a.gare.length, 0),
+    })).sort((a, b) => b.nAtleti - a.nAtleti || a.n.localeCompare(b.n, 'it'));
+    const voce = (x) => `<li><a class="voce-squadra-gara" href="${esc(indirizzoSquadre(x.n))}"><b>${esc(x.n)}</b><small>${esc([`${x.nAtleti} ${x.nAtleti === 1 ? 'atleta' : 'atleti'}`, `${x.nGare} ${x.nGare === 1 ? 'gara' : 'gare'}`, x.staffette.length ? `${x.staffette.length} ${x.staffette.length === 1 ? 'staffetta' : 'staffette'}` : ''].filter(Boolean).join(' · '))}</small></a></li>`;
+    disegna(`${testa}
+        <p style="margin-top:12px"><a href="#/gara/${encodeURIComponent(id)}${sede ? `?z=${encodeURIComponent(sede)}` : ''}">← Torna alla gara</a></p>
+        <div class="sezione-testa" style="margin-top:8px"><h2 class="sezione-titolo">Squadre in gara</h2><span class="nota">${elenco.length}</span></div>
+        ${elenco.length > 8 ? '<label class="cerca"><input type="search" data-filtro-squadre placeholder="Cerca una squadra" aria-label="Cerca una squadra"></label>' : ''}
+        ${elenco.length ? `<ul class="elenco squadre-in-gara" data-elenco-squadre>${elenco.map(voce).join('')}</ul>` : '<div class="vuoto"><strong>Ancora nessuna squadra</strong>Appena escono i risultati le trovi qui.</div>'}
+      </main>${tabBar('gare')}`, (el) => {
+      const box = el.querySelector('[data-elenco-squadre]');
+      el.querySelector('[data-filtro-squadre]')?.addEventListener('input', (e) => {
+        const q = e.target.value.trim().toLowerCase();
+        box.innerHTML = elenco.filter((x) => !q || x.n.toLowerCase().includes(q)).map(voce).join('') || '<li class="nota">Nessuna squadra.</li>';
+      });
+    });
+  };
+
   const mostraCategoria = async ({ aggiornamento = false } = {}) => {
     const { cat, e, v } = scelta();
     memoria(`cat-${id}`, cat.id);
@@ -691,6 +803,10 @@ export async function vistaGara(id) {
     const atletaCercato = parametriHash().get('a');
     if (sediGara.length && !sede && !atletaCercato) {
       paginaConcentramenti(cat, e);
+      return;
+    }
+    if (parametriHash().get('s') === 'squadre') {
+      await mostraSquadre(sede);
       return;
     }
     let docs = documentiDi(cat);

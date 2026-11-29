@@ -10,6 +10,7 @@ import {
 import { punti } from './punti.js';
 import { tastoInfo } from './spiegazioni.js';
 import { leggiAtleta } from './viste-atleti.js';
+import { htmlEtichetta } from './etichette-limiti.js';
 
 export const GARE = ['50SL', '100SL', '200SL', '400SL', '800SL', '1500SL', '50DO', '100DO', '200DO', '50RA', '100RA', '200RA',
   '50FA', '100FA', '200FA', '100MI', '200MI', '400MI'];
@@ -438,7 +439,7 @@ export async function vistaLimiti() {
         ${limiti.length ? `<ul class="elenco elenco-limiti">${limiti.map((l) => `
           <li class="scheda limite-voce">
             <a href="#/limiti/${encodeURIComponent(l.id)}">
-              <b>${esc(l.nome)}${l.etichetta ? ` <span class="badge badge-limite">${esc(l.etichetta)}</span>` : ''}</b>
+              <b>${esc(l.nome)}${l.etichetta ? ` ${htmlEtichetta({ corta: l.etichetta, lunga: l.etichettaLunga, colore: l.colore })}` : ''}</b>
               <small>${esc(`Vasca ${l.vasca} m · stagione ${nomeStagione(l.st)} · ${Object.keys(l.t ?? {}).length} tempi`)}</small>
             </a>
             <label class="interruttore"><input type="checkbox" data-segui-limite="${esc(l.id)}" ${seguiti.has(l.id) ? 'checked' : ''}><span>Seguo</span></label>
@@ -625,7 +626,7 @@ export async function vistaLimite(id) {
       ${barraTop({ indietro: true })}
       <main class="pagina">
         <h1 class="titolo-pagina" style="font-size:24px">${esc(l.nome)}</h1>
-        <p class="intro">${esc(`Vasca ${l.vasca} m · stagione ${nomeStagione(l.st)}`)}${l.etichetta ? ` · etichetta <span class="badge badge-limite">${esc(l.etichetta)}</span> sui tempi che li rispettano` : ''}</p>
+        <p class="intro">${esc(`Vasca ${l.vasca} m · stagione ${nomeStagione(l.st)}`)}${l.etichetta ? ` · etichetta ${htmlEtichetta({ corta: l.etichetta, lunga: l.etichettaLunga, colore: l.colore })} sui tempi che li rispettano` : ''}</p>
         <div class="segmenti" role="tablist" aria-label="Sesso">
           ${['M', 'F'].filter((x) => categorieDi(x).length).map((x) => `<button class="segmento" role="tab" data-sx="${x}" aria-selected="${sx === x}">${x === 'M' ? 'Maschi' : 'Femmine'}</button>`).join('')}
         </div>
