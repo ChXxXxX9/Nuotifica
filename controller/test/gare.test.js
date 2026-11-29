@@ -225,6 +225,37 @@ test('giro delle gare: primo giro senza notifiche, poi notifica a chi segue l\'a
   assert.match(inviati[0].titolo, /Nuovo personale/);
   assert.match(inviati[0].corpo, /100 DO in 50"01/);
   assert.match(inviati[0].url, /#\/atleta\//);
+
+  // L'elenco delle gare non risponde più (sito sovraccarico): le sedi della gara in corso si leggono lo stesso.
+  const sovraccarico = async (url) => {
+    if (url === 'L/') throw new Error('Risposta 508');
+    return scarica(url);
+  };
+  for (const gareCat of Object.values(nuovo.results)) {
+    for (const batt of Object.values(gareCat)) {
+      for (const atleti of Object.values(batt)) {
+        for (const a of atleti) if (a.id === scelta.id) a.time = '49.90';
+      }
+    }
+  }
+  assoluti = JSON.stringify(nuovo);
+  const righeLog = [];
+  const quattro = await aggiornaGare({
+    db, fonti, scarica: sovraccarico, invio, sito: 'https://x.app', adesso, log: (t) => righeLog.push(t),
+  });
+  assert.equal(quattro.nuoviTempi, 1);
+  assert.equal(inviati.length, 2);
+  assert.match(inviati[1].corpo, /100 DO in 49"90/);
+  assert.ok(righeLog.some((t) => /elenco non letto \(Risposta 508\)/.test(t)));
+  assert.ok(righeLog.some((t) => /gare in corso già note/.test(t)));
+  // Anche con un elenco vuoto (pagina di errore con risposta 200).
+  const vuoto = async (url) => (url === 'L/' ? '<html>Resource Limit Is Reached</html>' : scarica(url));
+  const cinque = await aggiornaGare({ db, fonti, scarica: vuoto, invio, sito: 'https://x.app', adesso, log: () => {} });
+  assert.ok(cinque.gare >= 0);
+  // A gara finita (oltre il giorno dopo) le gare note non si leggono più.
+  const { gareInCorsoNote } = await import('../src/gare.js');
+  assert.equal(gareInCorsoNote(db.docs.get('meta/live'), '2027-02-15').length, 0);
+  assert.ok(gareInCorsoNote(db.docs.get('meta/live'), '2026-11-01').length >= 1);
 });
 
 test('gare di tutta Italia: calendario, dettaglio e classifica', async () => {

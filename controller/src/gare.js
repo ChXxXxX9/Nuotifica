@@ -310,6 +310,22 @@ export function stessaSquadra(a, b) {
 }
 
 /** Un giro sulle gare in diretta. */
+/** Le gare in corso (fino al giorno dopo la fine) che il controllore conosce già, con le loro sedi (meta/live). */
+export function gareInCorsoNote(stato, oggi) {
+  return Object.entries(stato?.gare ?? {})
+    .filter(([, g]) => g.tipo !== 'naz' && g.dal && g.al && g.dal <= oggi && oggi <= piuGiorni(g.al, 1) && (g.sedi ?? []).length)
+    .map(([id, g]) => ({
+      id,
+      nome: g.nome,
+      luogo: g.luogo,
+      dal: g.dal,
+      al: g.al,
+      vasca: g.vasca,
+      ...(g.regione ? { regione: g.regione } : {}),
+      sedi: g.sedi.map((sede) => ({ sede, piscina: stato.sedi?.[sede]?.piscina ?? '' })),
+    }));
+}
+
 export async function aggiornaGare({
   db, fonti, scarica, invio, sito, adesso = new Date().toISOString(), log = console.log, puoScrivere = () => true,
 }) {
@@ -318,12 +334,22 @@ export async function aggiornaGare({
     return { saltato: true };
   }
   const oggi = oggiRoma(adesso);
-  const voci = leggiElenco(await scarica(fonti.live));
-  if (!voci.length) log('Gare in diretta: elenco vuoto o non riconosciuto.');
-  const gruppi = raggruppa(voci);
+  // L'elenco delle gare in diretta a volte non risponde (per esempio "508 Resource Limit Is Reached" quando il
+  // sito è sovraccarico, anche per ore): intanto si continuano a leggere le sedi delle gare in corso già note.
+  let voci = [];
+  try {
+    voci = leggiElenco(await scarica(fonti.live));
+  } catch (e) {
+    log(`Gare in diretta: elenco non letto (${e.message}).`);
+  }
   const stato = (await db.leggi('meta/live')) ?? {};
   stato.sedi ??= {};
   stato.gare ??= {};
+  let gruppi = raggruppa(voci);
+  if (!voci.length) {
+    gruppi = gareInCorsoNote(stato, oggi);
+    log(`Gare in diretta: elenco vuoto o non riconosciuto${gruppi.length ? `, leggo le ${gruppi.length} gare in corso già note` : ''}.`);
+  }
   let salvaStato = false;
 
   // Gare nazionali con cronometraggio in diretta (batterie, finali, parziali).
