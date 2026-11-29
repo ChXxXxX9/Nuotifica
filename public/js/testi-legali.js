@@ -8,8 +8,8 @@ import { esc, barraTop, disegna } from './nucleo.js';
 const t = esc(CONFIG.titolare);
 const mail = `<a href="mailto:${esc(CONFIG.contatto)}">${esc(CONFIG.contatto)}</a>`;
 const link = (pagina, testo) => `<a href="#/${pagina}">${testo}</a>`;
-// "Ultimo aggiornamento": Privacy = giorno dell'ultimo cambio pubblicato (Parte D e Parte E1, 29/11; con la
-// sezione Record, Parte E3, diventa il giorno in cui esce); Termini = giorno della Parte D.
+// "Ultimo aggiornamento": Privacy = giorno dell'ultimo cambio pubblicato (Parti D, E1 ed E3 con la sezione
+// Record, tutte il 29/11); Termini = giorno della Parte D.
 const DATA_PRIVACY = '29 novembre 2026';
 const DATA_TERMINI = '29 novembre 2026';
 

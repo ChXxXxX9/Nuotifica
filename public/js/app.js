@@ -38,7 +38,7 @@ const DATA_TRASLOCO = Date.parse('2026-11-16T00:00:00+01:00');
 const DATA_INDICE_NUOVO = Date.parse('2026-11-29T08:00:00+01:00');
 const AVVISO_INDICE = 'indice3';
 // Sezione Record (Parte E): l'annuncio una volta sola, a chi aveva già un account quando è uscita.
-const DATA_RECORD = Date.parse('2026-11-30T00:00:00+01:00');
+const DATA_RECORD = Date.parse('2026-11-29T23:55:00+01:00');
 const AVVISO_RECORD = 'record1';
 
 const giaVisto = (id, uid) => (memoria('visti-avvisi') ?? []).includes(`${id}:${uid}`) || (stato.profilo?.visti ?? []).includes(id);
