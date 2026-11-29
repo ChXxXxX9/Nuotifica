@@ -7,7 +7,7 @@ import {
   initializeTestEnvironment, assertSucceeds, assertFails,
 } from '@firebase/rules-unit-testing';
 import {
-  doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, collection, serverTimestamp,
+  doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, collection, serverTimestamp, arrayUnion,
 } from 'firebase/firestore';
 import {
   ref, query, orderByKey, startAt, endAt, limitToFirst, get,
@@ -94,6 +94,10 @@ test('utenti: accettazione dei testi; elenchi privati solo per l\'admin', async 
   const db = env.authenticatedContext('anna').firestore();
   await assertSucceeds(updateDoc(doc(db, 'users/anna'), { accettato: { v: '2026-11-18', eta: true, il: serverTimestamp() } }));
   await assertFails(updateDoc(doc(db, 'users/anna'), { sospeso: true }));
+  // Avvisi già visti (una volta sola per account): un elenco corto.
+  await assertSucceeds(updateDoc(doc(db, 'users/anna'), { visti: arrayUnion('indice3'), aggiornato: serverTimestamp() }));
+  await assertFails(updateDoc(doc(db, 'users/anna'), { visti: 'indice3' }));
+  await assertFails(updateDoc(doc(db, 'users/anna'), { visti: Array.from({ length: 21 }, (_, i) => `a${i}`) }));
   await assertFails(getDoc(doc(db, 'privato/nascosti')));
   await assertSucceeds(getDoc(doc(db, 'config/nascosti')));
   const capo = env.authenticatedContext('capo').firestore();
@@ -112,6 +116,15 @@ test('ricerca nel Realtime Database: solo per inizio del nome, almeno 3 lettere,
   await assertFails(get(c));
   const ospite = env.unauthenticatedContext().database();
   await assertFails(get(query(ref(ospite, 'c'), orderByKey(), startAt('mar'), endAt('mar'), limitToFirst(80))));
+});
+
+test('riferimenti dell\'Indice Cloro nel Realtime Database: li legge solo chi ha fatto l\'accesso, nessuno li scrive', async () => {
+  const rt = env.authenticatedContext('anna').database();
+  await assertSucceeds(get(ref(rt, 'ic/rif')));
+  await assertSucceeds(get(ref(rt, 'ic/b/s2024')));
+  await assertFails(set(ref(rt, 'ic/rif'), 'x'));
+  const ospite = env.unauthenticatedContext().database();
+  await assertFails(get(ref(ospite, 'ic/v')));
 });
 
 // Come fa l'app: richiesta e foto insieme con il commit REST (ora del server, documento nuovo).
