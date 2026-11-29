@@ -1,5 +1,6 @@
 // Collegamento a Firebase (Auth, Firestore, Cloud Messaging) con l'SDK ufficiale dal CDN di Google.
 import { impronta } from './impronta.js';
+import { scomprimiTesto } from './scomprimi.js';
 
 const V = '12.19.0';
 const CDN = `https://www.gstatic.com/firebasejs/${V}`;
@@ -178,7 +179,17 @@ export async function creaBackendFirebase(config, { conAccesso = false } = {}) {
    */
   // Classifiche su richiesta: id "stagione-vasca-gara-sesso-regione-categoria" (sei pezzi).
   const suRichiesta = (id) => String(id).split('-').length === 6;
-  const comeClassifica = (x) => (x ? { ...x, righe: x.righe ? String(x.righe).split('~') : [] } : null);
+  // Dal 2/12/2026 il controllore le scrive compresse ({ agg, z }, vedi controller/src/compressione.js); quelle
+  // di prima hanno le righe in chiaro. Tutte e due diventano { agg, righe: [...], b, bd, p, parziale, errore }.
+  const comeClassifica = async (x) => {
+    if (!x) return null;
+    let doc = x;
+    if (typeof x.z === 'string') {
+      const { z, ...resto } = x;
+      doc = { ...JSON.parse(await scomprimiTesto(z)), ...resto };
+    }
+    return { ...doc, righe: doc.righe ? String(doc.righe).split('~') : [] };
+  };
 
   /**
    * `ancoraBuona(copia)`: se c'è e risponde sì (per esempio perché la data della classifica è la stessa),
@@ -784,13 +795,19 @@ export async function creaBackendFirebase(config, { conAccesso = false } = {}) {
      * Classifica: quelle del Lazio preparate di notte stanno in Firestore (id "stagione-vasca-gara-sesso");
      * quelle su richiesta (Italia e regioni, id con regione e categoria) nel Realtime Database, intere.
      */
-    leggiClassifica: (id, fresco) => avvolgi(async () => {
+    /** `nascosto(k)`: se un atleta della copia sul telefono è stato nascosto nel frattempo, la copia si rifà. */
+    leggiClassifica: (id, fresco, { nascosto } = {}) => avvolgi(async () => {
       if (!suRichiesta(id)) return leggiVeloce(F.doc(db, 'classifiche', id), (s) => s.data(), fresco);
       // Una classifica pesa fino a 600 KB: la copia sul telefono si riscarica solo se la sua data è cambiata.
       return comeClassifica(await leggiRtdb(`cl/${id}`, {}, {
         veloce: true,
-        fresco: fresco && ((nuovo) => fresco(comeClassifica(nuovo))),
-        ancoraBuona: async (copia) => Boolean(copia?.agg) && (await leggiRtdb(`cl/${id}/agg`)) === copia.agg,
+        fresco: fresco && ((nuovo) => comeClassifica(nuovo).then(fresco).catch(() => {})),
+        ancoraBuona: async (copia) => {
+          if (!copia?.agg || (await leggiRtdb(`cl/${id}/agg`)) !== copia.agg) return false;
+          if (!nascosto) return true;
+          const doc = await comeClassifica(copia);
+          return !doc.righe.some((r) => nascosto(String(r).split('|', 1)[0]));
+        },
       }));
     }),
 

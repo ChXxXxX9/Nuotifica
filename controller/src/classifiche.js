@@ -15,6 +15,7 @@ import { chiaveAtleta, oggiRoma } from './tempi.js';
 import { stagione } from './gare.js';
 import { REGOLE_BASE, anniCodice, etaCodice } from './categorie.js';
 import { eNascosto } from './nascosti.js';
+import { comprimiClassifica, apriClassifica, COMPRESSE_DAL } from './compressione.js';
 
 export const COMITATI = {
   1: 'Piemonte', 3: 'Lombardia', 5: 'Veneto', 6: 'Friuli Venezia Giulia', 7: 'Liguria', 8: 'Emilia Romagna', 9: 'Toscana',
@@ -113,10 +114,10 @@ export async function preparaClassifica({
     parziale: piena,
   };
   if (String(r.st) === stagione(oggiRoma(adesso))) {
-    const prima = await rtdb.leggi(`cl/${id}`).catch(() => null);
+    const prima = apriClassifica(await rtdb.leggi(`cl/${id}`).catch(() => null));
     aggiungiMovimenti(dati, righe, prima?.righe ? { ...prima, righe: String(prima.righe).split('~') } : prima, adesso);
   }
-  await rtdb.scrivi(`cl/${id}`, { ...dati, righe: dati.righe.join('~') });
+  await rtdb.scrivi(`cl/${id}`, comprimiClassifica({ ...dati, righe: dati.righe.join('~') }, adesso));
   return righe.length;
 }
 
@@ -169,5 +170,29 @@ export async function eseguiRichieste({
       }
     }
   }
+  return fatte;
+}
+
+/**
+ * Da COMPRESSE_DAL, di notte: le classifiche scritte prima (righe in chiaro) si riscrivono compresse, una volta
+ * sola (al massimo `max` per giro). Se intanto una è stata rifatta (data diversa), non si tocca.
+ */
+export async function comprimiVecchieClassifiche({
+  rtdb, adesso = new Date().toISOString(), max = 300, log = console.log,
+}) {
+  if (!rtdb || Date.parse(adesso) < Date.parse(COMPRESSE_DAL)) return 0;
+  let fatte = 0;
+  for (const id of await rtdb.chiavi('cl').catch(() => new Set())) {
+    if (fatte >= max) break;
+    const campi = await rtdb.chiavi(`cl/${id}`).catch(() => new Set());
+    if (!campi.has('righe')) continue;
+    const doc = await rtdb.leggi(`cl/${id}`).catch(() => null);
+    if (!doc?.righe || doc.errore) continue;
+    const compressa = comprimiClassifica(doc, adesso);
+    if ((await rtdb.leggi(`cl/${id}/agg`).catch(() => null)) !== doc.agg) continue;
+    await rtdb.scrivi(`cl/${id}`, compressa);
+    fatte++;
+  }
+  if (fatte) log(`Classifiche su richiesta compresse: ${fatte}.`);
   return fatte;
 }

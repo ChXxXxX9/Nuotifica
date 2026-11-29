@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { chiaviRicerca, rigaRicerca } from './dati-italia.js';
 import { prefissi, chiaveSquadra, vocePrefisso } from './ricerca.js';
 import { comeData } from './firestore.js';
+import { comprimiClassifica, apriClassifica, COMPRESSE_DAL } from './compressione.js';
 
 export const NOME_NASCOSTO = 'Atleta nascosto';
 export const NASCOSTI = new Map();
@@ -84,9 +85,23 @@ async function pulisciRtdb({ rtdb, k, n, squadreRegione, log }) {
   for (const id of ids) {
     const [st, , , sesso] = id.split('-');
     if ((sx && sesso !== sx) || !(st === 'tutte' || stagioni.includes(st))) continue;
+    // Scritte prima (righe in chiaro): si leggono solo le righe, come sempre.
     const righe = await rtdb.leggi(`cl/${id}/righe`).catch(() => null);
-    if (!righe || !String(righe).split('~').some((r) => r.startsWith(`${k}|`))) continue;
-    await rtdb.aggiorna({ [`cl/${id}/righe`]: via(righe, k), [`cl/${id}/b/${k}`]: null, [`cl/${id}/p/${k}`]: null });
+    if (righe) {
+      if (!String(righe).split('~').some((r) => r.startsWith(`${k}|`))) continue;
+      await rtdb.aggiorna({ [`cl/${id}/righe`]: via(righe, k), [`cl/${id}/b/${k}`]: null, [`cl/${id}/p/${k}`]: null });
+      continue;
+    }
+    // Compresse (z, vedi compressione.js): si apre, si toglie l'atleta (righe, b, p) e si riscrive compressa.
+    const z = await rtdb.leggi(`cl/${id}/z`).catch(() => null);
+    if (typeof z !== 'string') continue;
+    const doc = apriClassifica({ z });
+    if (!String(doc.righe ?? '').split('~').some((r) => r.startsWith(`${k}|`))) continue;
+    const senza = (m) => (m ? Object.fromEntries(Object.entries(m).filter(([x]) => x !== k)) : m);
+    const pulito = comprimiClassifica({
+      ...doc, righe: via(doc.righe, k), ...(doc.b ? { b: senza(doc.b) } : {}), ...(doc.p ? { p: senza(doc.p) } : {}),
+    }, COMPRESSE_DAL);
+    await rtdb.aggiorna({ [`cl/${id}/z`]: pulito.z });
   }
   // Ricerca, scheda, storico.
   const voci = { [`a/${k}`]: null, [`st/${k}`]: null };

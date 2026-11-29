@@ -47,7 +47,7 @@ export function menuClassifiche(attiva) {
 /* ---------- lettura ---------- */
 
 export function leggiClassifica(id) {
-  return conCache(`classifica:${id}`, (fresco) => api.leggiClassifica(id, fresco), { durata: 600_000 });
+  return conCache(`classifica:${id}`, (fresco) => api.leggiClassifica(id, fresco, { nascosto }), { durata: 600_000 });
 }
 
 /**

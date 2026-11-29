@@ -7,7 +7,7 @@ import { codiciAtleta, nomeCodice } from './categorie.js';
 import { regoleCategorie, nomeStagione } from './formato.js';
 
 const ORE_VALIDITA = 24;
-const leggi = (id) => conCache(`classifica:${id}`, (fresco) => api.leggiClassifica(id, fresco), { durata: 600_000 }).catch(() => null);
+const leggi = (id) => conCache(`classifica:${id}`, (fresco) => api.leggiClassifica(id, fresco, { nascosto: eNascosto }), { durata: 600_000 }).catch(() => null);
 const dataDi = (d) => (d?.agg?.toDate ? d.agg.toDate() : d?.agg ? new Date(d.agg) : null);
 
 function righe(doc) {

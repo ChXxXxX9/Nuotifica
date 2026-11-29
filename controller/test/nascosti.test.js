@@ -9,6 +9,7 @@ import { leggiGara } from '../src/tempi.js';
 import { aggiungiRiga } from '../src/italia.js';
 import { scrittureRicerca } from '../src/ricerca.js';
 import { sotto14 } from '../src/testi.js';
+import { comprimiClassifica, apriClassifica } from '../src/compressione.js';
 
 // Firestore finto (solo quello che serve).
 function dbFinto(iniziali = {}) {
@@ -129,6 +130,10 @@ test('nascosti: i dati già salvati si cancellano ovunque, una volta sola', asyn
     cl: {
       '2026-25-100SL-M-it-tutte': { righe: `${k}|Luca Ferri|2012|Aurora|62000|~altro|Altro|2012|Aurora|63000|`, b: { [k]: 1, altro: 2 } },
       '2026-25-100SL-F-it-tutte': { righe: 'x|X|2012|A|1|' },
+      // Compressa (dal 2/12/2026).
+      '2026-25-100SL-M-9-tutte': comprimiClassifica({
+        agg: '2026-12-03T10:00:00Z', righe: `altro|Altro|2012|Aurora|63000|~${k}|Luca Ferri|2012|Aurora|64000|`, b: { altro: 1, [k]: 2 }, bd: 'x', p: { altro: 1, [k]: 1 }, parziale: false,
+      }, '2026-12-03T10:00:00Z'),
     },
   });
   await caricaPrivato(db);
@@ -147,6 +152,12 @@ test('nascosti: i dati già salvati si cancellano ovunque, una volta sola', asyn
   assert.deepEqual(riassunti.sort(), ['altra', 'aurora']);
   assert.equal(rtdb.albero.cl['2026-25-100SL-M-it-tutte'].righe, 'altro|Altro|2012|Aurora|63000|');
   assert.deepEqual(rtdb.albero.cl['2026-25-100SL-M-it-tutte'].b, { altro: 2 });
+  const compressa = rtdb.albero.cl['2026-25-100SL-M-9-tutte'];
+  assert.deepEqual(Object.keys(compressa).sort(), ['agg', 'z']);
+  assert.equal(compressa.agg, '2026-12-03T10:00:00Z');
+  assert.deepEqual(apriClassifica(compressa), {
+    agg: '2026-12-03T10:00:00Z', righe: 'altro|Altro|2012|Aurora|63000|', b: { altro: 1 }, bd: 'x', p: { altro: 1 }, parziale: false,
+  });
   // Firestore.
   const d = (p) => db.docs.get(p);
   assert.equal(d(`atleti/${k}`), undefined);
