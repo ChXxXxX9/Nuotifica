@@ -27,6 +27,9 @@ import {
   migraRicerca, scrittureRicerca, scrittureNoti, chiaveSquadra,
 } from './ricerca.js';
 import { leggiAtletaItalia } from './dati-italia.js';
+import {
+  DOC_RECORD, tempiDaRecord, unisciAttesa, fuoriAttesa,
+} from './record.js';
 
 export const MAX_NUOVE_SEDI = 2;
 const GIORNI_ELENCO = 400;
@@ -329,6 +332,7 @@ export function messaggioTempo(atleta, voce, gara, sito) {
   const pb = voce.b === 'PB';
   const titolo = voce.limite ? `${nome} ha preso il limite!` : pb ? `Nuovo personale per ${nome}!` : `${atleta.n} ha nuotato`;
   const pezzi = [`${voce.gara.breve} in ${formatta(voce.t)}`];
+  if (voce.rec) pezzi.push('Tempo da record · in attesa di omologazione');
   if (voce.limite) pezzi.push(voce.limite);
   if (pb && voce.dp) pezzi.push(`−${formatta(-voce.dp).replace(/^0"/, '0"')}`);
   if (voce.pt) pezzi.push(`${voce.pt} punti`);
@@ -502,6 +506,13 @@ export async function aggiornaGare({
   const primatiToccati = new Set();
   const staffette = [];
   const staffetteNuove = [];
+  // Tempi da record (sezione Record): si confrontano con i record in vigore, letti una volta sola per giro.
+  let docRecord;
+  const leggiDocRecord = async () => {
+    if (docRecord === undefined) docRecord = (await db.leggi(DOC_RECORD).catch(() => null)) ?? null;
+    return docRecord;
+  };
+  const attesaNuove = [];
   let scritture = [];
 
   for (const { g, s } of daLeggere) {
@@ -598,11 +609,22 @@ export async function aggiornaGare({
       }
     }
     // Avvisi solo per le sedi già lette in passato (niente notifiche per i risultati vecchi).
+    // Tempi da record non ancora nella lista ufficiale: "in attesa di omologazione".
+    const daRecord = new Set();
+    if (righeNuove.some(({ uscita }) => uscita.k && uscita.t)) {
+      const rec = await leggiDocRecord();
+      if (rec?.r?.length) {
+        const trovati = tempiDaRecord({ righe: righeNuove, gara: g, record: rec.r });
+        attesaNuove.push(...trovati);
+        for (const t of trovati) daRecord.add(`${t.k}|${t.c}|${t.t}`);
+      }
+    }
     if (prima && !ricalcola) {
       for (const { riga: r, uscita, sbPrima } of righeNuove) {
         if (!uscita.k || !uscita.t || r.gara.staffetta) continue;
         nuoviTempi.push({
           ...uscita, gara: r.gara, garaId: g.id, garaNome: g.nome, sesso: r.sesso, vasca: g.vasca, data: r.data ?? g.dal, sbPrima,
+          ...(daRecord.has(`${uscita.k}|${r.gara.codice}|${uscita.t}`) ? { rec: true } : {}),
         });
       }
     }
@@ -672,6 +694,14 @@ export async function aggiornaGare({
 
   // Stato per il prossimo giro.
   if (garaToccata.size || salvaStato) await db.scrivi('meta/live', stato);
+
+  // Tempi da record nuovi: nel documento dei record (in attesa finché non entrano nella lista ufficiale).
+  if (attesaNuove.length && docRecord) {
+    const attesa = unisciAttesa(docRecord.attesa ?? [], attesaNuove)
+      .filter((a) => !eNascosto(a.k) && !fuoriAttesa(a, docRecord.r ?? [], oggi));
+    await db.aggiorna(DOC_RECORD, { attesa, aggiornato: comeData(adesso) }).catch((e) => log(`Tempi da record non salvati: ${e.message}`));
+    log(`Tempi da record in attesa: ${attesa.length} (${attesaNuove.length} trovati in questo giro).`);
+  }
 
   // Notifiche a chi segue gli atleti con tempi nuovi.
   let conteggi = { push: 0, errori: 0, utenti: 0 };

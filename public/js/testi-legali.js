@@ -8,8 +8,8 @@ import { esc, barraTop, disegna } from './nucleo.js';
 const t = esc(CONFIG.titolare);
 const mail = `<a href="mailto:${esc(CONFIG.contatto)}">${esc(CONFIG.contatto)}</a>`;
 const link = (pagina, testo) => `<a href="#/${pagina}">${testo}</a>`;
-// "Ultimo aggiornamento": Privacy = giorno dell'ultimo cambio pubblicato (Parte D e Parte E1, 29/11; con la
-// sezione Record, Parte E3, diventa il giorno in cui esce); Termini = giorno della Parte D.
+// "Ultimo aggiornamento": Privacy = giorno dell'ultimo cambio pubblicato (Parti D, E1 ed E3 con la sezione
+// Record, tutte il 29/11); Termini = giorno della Parte D.
 const DATA_PRIVACY = '29 novembre 2026';
 const DATA_TERMINI = '29 novembre 2026';
 
@@ -60,8 +60,8 @@ const privacy = () => `
   <p>Sul tuo dispositivo Cloro salva copie dei dati e le tue preferenze, solo per aprirsi più in fretta e funzionare anche con poca rete. Per proteggere l'app, reCAPTCHA salva anche un cookie tecnico (_GRECAPTCHA), necessario alla sua analisi. Sono dati tecnici: non usiamo cookie di profilazione né strumenti di statistica, e non serve il tuo consenso. Non facciamo pubblicità e non vendiamo né cediamo i dati a nessuno.</p>
 
   <h2>4. Gli atleti</h2>
-  <p><strong>Quali dati.</strong> Nome e cognome, anno di nascita, sesso, società, regione o comitato, gare nuotate con tempi, parziali, posizioni, batteria, corsia ed esito. Da questi dati Cloro calcola punti World Aquatics, personali e stagionali, Indice Cloro (anche nelle squadre), Indice annata, posizioni in classifica e tempi limite raggiunti. Per calcolare l'Indice Cloro e l'Indice annata confronta i tempi con quelli degli altri atleti d'Italia, per esempio con i migliori della stessa età.</p>
-  <p><strong>Da dove vengono.</strong> Da risultati, classifiche ed elenchi (ammessi, start list, iscritti) pubblicati online da federazioni, comitati e organizzatori delle gare: fonti accessibili al pubblico. Se ce lo chiedi, ti diciamo da quali fonti vengono i tuoi dati.</p>
+  <p><strong>Quali dati.</strong> Nome e cognome, anno di nascita, sesso, società, regione o comitato, gare nuotate con tempi, parziali, posizioni, batteria, corsia ed esito. Da questi dati Cloro calcola punti World Aquatics, personali e stagionali, Indice Cloro (anche nelle squadre), Indice annata, posizioni in classifica e tempi limite raggiunti. Per calcolare l'Indice Cloro e l'Indice annata confronta i tempi con quelli degli altri atleti d'Italia, per esempio con i migliori della stessa età. Per la sezione Record, anche di atleti stranieri: nome, nazionalità o società, tempo, data e luogo dei record mondiali, europei e italiani, assoluti e di categoria.</p>
+  <p><strong>Da dove vengono.</strong> Da risultati, classifiche ed elenchi (ammessi, start list, iscritti) pubblicati online da federazioni, comitati e organizzatori delle gare, e dalle liste dei record pubblicate da federazioni e organismi internazionali del nuoto: fonti accessibili al pubblico. Se ce lo chiedi, ti diciamo da quali fonti vengono i tuoi dati.</p>
   <p><strong>Perché.</strong> Per permettere a nuotatori, famiglie, allenatori e appassionati di consultare in un unico posto risultati, progressi e classifiche, e di ricevere notifiche sugli atleti che seguono.</p>
   <p><strong>Base giuridica.</strong> Il legittimo interesse di Cloro e dei suoi utenti a informarsi sullo sport (art. 6.1.f GDPR). Lo abbiamo valutato tenendo conto dei diritti degli atleti, con attenzione particolare ai minori, e abbiamo scelto queste protezioni:</p>
   <ul>
@@ -79,7 +79,7 @@ const privacy = () => `
   <h2>5. Togliere una scheda o chiedere "Solo risultati"</h2>
   <p>L'atleta (dai 14 anni) o un genitore possono chiedere:</p>
   <ul>
-    <li><strong>Togli questa scheda:</strong> Cloro cancella scheda, storico, presenze in classifiche e squadre. Nelle gare al posto del nome compare "Atleta nascosto". Niente più notifiche, e i suoi dati non vengono più caricati.</li>
+    <li><strong>Togli questa scheda:</strong> Cloro cancella scheda, storico, presenze in classifiche e squadre. Nelle gare e nei record al posto del nome compare "Atleta nascosto". Niente più notifiche, e i suoi dati non vengono più caricati.</li>
     <li><strong>Solo risultati:</strong> la scheda resta, ma chi segue l'atleta non riceve più l'avviso quando compare negli elenchi (ammessi, start list, iscritti).</li>
   </ul>
   <p><strong>Come.</strong> Dalla scheda dell'atleta, "Sei questo atleta o un suo genitore?", oppure scrivendo a ${mail}. Per verificare che sei l'atleta o il genitore chiediamo sempre una foto della tessera federale dell'atleta in cui si vedano solo nome e numero: il numero da solo non basta. Mentre verifichiamo, la scheda viene subito tolta dalla ricerca. Dopo la verifica applichiamo la richiesta entro 48 ore. I dati usati per la verifica li cancelliamo entro 30 giorni dalla chiusura della richiesta: teniamo solo una nota con data ed esito.</p>
@@ -169,6 +169,7 @@ const sicurezza = () => `
     <li>Nome, anno di nascita, società e regione dell'atleta.</li>
     <li>Gare, tempi, parziali, posizioni e i punteggi che Cloro calcola da questi, come l'Indice Cloro.</li>
     <li>Quando l'atleta compare in un elenco pubblicato dal Comitato (ammessi, start list, iscritti).</li>
+    <li>I record mondiali, europei e italiani e chi li detiene.</li>
   </ul>
   <p>Sono informazioni già pubblicate da federazioni, comitati e organizzatori delle gare.</p>
 
@@ -193,7 +194,7 @@ const sicurezza = () => `
   <h2>Togliere una scheda o chiedere "Solo risultati"</h2>
   <p>Se sei l'atleta (dai 14 anni) o un genitore puoi chiedere:</p>
   <ul>
-    <li><strong>Togli questa scheda:</strong> la scheda sparisce da ricerca, classifiche e squadre, nelle gare compare "Atleta nascosto" e non partono più notifiche.</li>
+    <li><strong>Togli questa scheda:</strong> la scheda sparisce da ricerca, classifiche e squadre, nelle gare e nei record compare "Atleta nascosto" e non partono più notifiche.</li>
     <li><strong>Solo risultati:</strong> la scheda resta, ma chi segue l'atleta non viene avvisato quando compare negli elenchi.</li>
   </ul>
 
@@ -213,7 +214,7 @@ const DOMANDE = [
   ['Cos\'è Cloro?', 'Un\'app gratuita per seguire il nuoto: gare quasi in diretta, schede atleta con personali e punti, classifiche, tempi limite e notifiche quando esce un tempo o un elenco.'],
   ['È l\'app ufficiale della federazione o del Comitato?', 'No. Cloro è un servizio non ufficiale e non è collegato a federazioni, comitati od organizzatori. Fanno fede solo i risultati e le comunicazioni ufficiali.'],
   ['Quanto costa?', 'Niente. Non c\'è pubblicità e non vendiamo dati.'],
-  ['Da dove vengono i dati?', 'Da risultati, classifiche ed elenchi già pubblicati online da federazioni, comitati e organizzatori delle gare.'],
+  ['Da dove vengono i dati?', 'Da risultati, classifiche ed elenchi già pubblicati online da federazioni, comitati e organizzatori delle gare, e dalle liste dei record di federazioni e organismi internazionali del nuoto.'],
   ['Perché devo fare l\'accesso?', 'Perché molti atleti sono minorenni: i loro risultati li vede solo chi è iscritto, e non finiscono sui motori di ricerca.'],
   ['Come si installa?', 'Cloro funziona solo come app installata. Su Android apri il sito con Chrome e scegli "Installa app". Su iPhone apri il sito con Safari, tocca Condividi e poi "Aggiungi alla schermata Home". Sul computer usa Chrome o Edge e l\'icona di installazione nella barra dell\'indirizzo.'],
   ['Le notifiche non arrivano. Cosa faccio?', 'Controlla di aver aperto Cloro dall\'icona sulla schermata Home e di aver permesso le notifiche. Su iPhone serve un sistema aggiornato. Poi controlla in Impostazioni che gli avvisi che vuoi siano attivi.'],
@@ -232,6 +233,8 @@ const DOMANDE = [
 const domande = () => `
   <h1 class="titolo-pagina">Domande frequenti</h1>
   ${DOMANDE.map(([d, r]) => `<h2>${esc(d)}</h2><p>${esc(r)}</p>`).join('')}
+  <h2>Cosa sono i record?</h2>
+  <p>Sono i record mondiali, europei e italiani, assoluti e di categoria, presi dalle liste ufficiali. Cloro li aggiorna appena escono, e un record nuovo ha la scritta "NUOVO" per 5 giorni. Fanno fede solo le liste ufficiali.</p>
   <h2>Ho trovato un tempo sbagliato.</h2>
   <p>Scrivicelo da Consigli nell'app, oppure a ${mail}, con nome dell'atleta, gara e data: lo controlliamo e lo correggiamo.</p>
   <h2>Non voglio comparire, o non voglio che compaia mio figlio.</h2>

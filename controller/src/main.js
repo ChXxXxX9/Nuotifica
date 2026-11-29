@@ -23,7 +23,10 @@ import { eseguiRichieste } from './classifiche.js';
 import { giroStorico, creaChiedi } from './storico.js';
 import { salvaStaffette } from './avvisi-squadre.js';
 import { trovaUrlRtdb, creaRtdb } from './rtdb.js';
-import { caricaPrivato, pulisciNascosti } from './nascosti.js';
+import {
+  caricaPrivato, pulisciNascosti, eNascosto, NASCOSTI,
+} from './nascosti.js';
+import { giroRecord } from './record.js';
 import { tutela } from './tutela.js';
 import { avvisiConsumi, avvisaAdmin } from './allarmi.js';
 import { aggiornaRiassunti } from './italia.js';
@@ -362,6 +365,20 @@ async function principale() {
     }
   } catch (e) {
     console.log(`::warning title=Gare::${String(e.message).slice(0, 500)}`);
+  }
+
+  // Record (sezione Record): liste ufficiali ogni 6 ore, dagli indirizzi del secret FONTI_RECORD.
+  try {
+    const fontiRecord = leggiFonti(process.env.FONTI_RECORD);
+    if (fontiRecord.indice) {
+      const esito = await giroRecord({
+        db, rtdb, fonti: fontiRecord, scarica, invio, sito, adesso, eNascosto,
+        nomiNascosti: [...NASCOSTI.entries()].map(([k, x]) => x?.n || k.replace(/-\d{4}$/, '').replace(/-/g, ' ')),
+      });
+      if (!esito.saltato && process.env.GITHUB_ACTIONS) console.log(`::notice title=Record::${esito.record} record, ${esito.nuovi} nuovi, ${esito.attesa} in attesa, ${esito.abbinati} abbinati`);
+    }
+  } catch (e) {
+    console.log(`::warning title=Record::${String(e.message).slice(0, 300)}`);
   }
 
   // Classifiche nazionali e delle altre regioni chieste dall'app.

@@ -44,6 +44,9 @@
   --et-viola: #b99aff;
   --et-rosa: #ff86c0;
   --et-blu: #7fb2ff;
+  /* Record (sezione Record): oro pieno, diverso da PB, SB, staffetta e limiti. */
+  --oro: #f5c84c;
+  --su-oro: #1d1500;
   --ombra: 0 10px 30px rgba(0, 0, 0, 0.4);
   --titoli: 'Unbounded', 'Manrope', system-ui, sans-serif;
   --testi: 'Manrope', system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -81,6 +84,8 @@
   --et-viola: #6b3fd1;
   --et-rosa: #b8166a;
   --et-blu: #1f5fd1;
+  --oro: #c99400;
+  --su-oro: #ffffff;
   --ombra: 0 10px 30px rgba(10, 30, 20, 0.15);
   color-scheme: light;
 }
@@ -109,6 +114,8 @@
     --et-viola: #6b3fd1;
     --et-rosa: #b8166a;
     --et-blu: #1f5fd1;
+    --oro: #c99400;
+    --su-oro: #ffffff;
     --ombra: 0 10px 30px rgba(10, 30, 20, 0.15);
     color-scheme: light;
   }
@@ -466,6 +473,21 @@ p { margin: 0; }
 .badge-limite.colore-viola { --colore-et: var(--et-viola); }
 .badge-limite.colore-rosa { --colore-et: var(--et-rosa); }
 .badge-limite.colore-blu { --colore-et: var(--et-blu); }
+/* Record: pieno (record della lista ufficiale) o tratteggiato (tempo da record in attesa di omologazione). */
+.badge-record { background: var(--oro); color: var(--su-oro); }
+/* Il nome intero ("Tempo da record · in attesa di omologazione") va a capo nella scheda del tempo. */
+.badge-record { white-space: normal; min-width: 0; }
+.badge-record.badge-attesa { background: transparent; color: var(--oro); border: 1px dashed var(--oro); }
+.elenco-record { margin-bottom: 14px; }
+.riga-record { display: grid; grid-template-columns: 62px 1fr auto; gap: 10px; align-items: center; padding: 10px 12px; }
+.riga-record .gara-record { font-weight: 800; font-size: 13px; }
+.riga-record .chi-record { display: flex; flex-direction: column; min-width: 0; }
+.riga-record .chi-record b { overflow-wrap: anywhere; }
+.riga-record .chi-record small { color: var(--tenue); font-size: 12px; }
+.riga-record .chi-record a { color: inherit; text-decoration: none; }
+.riga-record .tempo-record { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-variant-numeric: tabular-nums; }
+.riga-record-attesa { border: 1px dashed var(--oro); border-radius: 12px; }
+.testo-attesa { display: flex; gap: 6px; align-items: center; margin-top: 3px; opacity: 1 !important; }
 .scelta-colore { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
 .scelta-colore label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .etichette-personale { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
@@ -907,7 +929,8 @@ p { margin: 0; }
 @keyframes apri { from { opacity: 0; transform: translateY(-4px); } }
 .risultato > button[aria-expanded='true'] { background: var(--piastrella-2); }
 .dettaglio-testa { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; padding-top: 10px; flex-wrap: wrap; }
-.dettaglio-testa > div { display: flex; align-items: center; gap: 10px; }
+.dettaglio-testa > div { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; min-width: 0; }
+.dettaglio-testa .badge-limite { white-space: normal; }
 .dettaglio-tempo { font-family: var(--titoli); font-weight: 800; font-size: 30px; letter-spacing: -1px; font-variant-numeric: tabular-nums; }
 .dettaglio-dove { color: var(--tenue); font-size: 12px; font-weight: 700; }
 .dettaglio-pb { color: var(--cloro-testo); font-weight: 800; font-size: 14px; margin-top: -6px; }
@@ -1453,7 +1476,15 @@ a.chip { text-decoration: none; display: inline-flex; align-items: center; white
 .interruttore { display: inline-flex; align-items: center; gap: 6px; font-weight: 800; font-size: 13px; color: var(--tenue); white-space: nowrap; }
 .interruttore input { width: 20px; height: 20px; accent-color: var(--cloro); }
 .limite-atleta { padding: 12px 14px; margin-bottom: 8px; }
-.limite-atleta > a { display: flex; flex-direction: column; color: var(--testo); text-decoration: none; margin-bottom: 8px; }
+.limite-atleta > summary { display: flex; justify-content: space-between; align-items: center; gap: 10px; cursor: pointer; list-style: none; }
+.limite-atleta > summary::-webkit-details-marker { display: none; }
+.limite-atleta > summary > span:first-child { display: flex; flex-direction: column; min-width: 0; }
+.limite-atleta > summary small { color: var(--tenue); font-size: 12px; font-weight: 600; }
+.limite-atleta > summary::after { content: '▾'; color: var(--tenue); transition: transform 0.2s; }
+.limite-atleta[open] > summary::after { transform: rotate(180deg); }
+.limite-atleta[open] > summary { margin-bottom: 8px; }
+.conta-limiti { margin-left: auto; color: var(--tenue); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.link-set-limiti { display: inline-block; margin-top: 8px; font-size: 13px; font-weight: 700; text-decoration: none; }
 .limiti-atleta { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .limiti-atleta li {
   display: grid;

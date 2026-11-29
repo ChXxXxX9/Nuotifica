@@ -128,6 +128,19 @@ export function avvisoNuovoIndice({ quandoVisto } = {}) {
   ], { quandoChiuso: quandoVisto });
 }
 
+/**
+ * Annuncio della sezione Record, una volta sola. La Privacy dice che i cambi importanti si annunciano nell'app:
+ * per questo c'è la riga "Abbiamo aggiornato l'Informativa privacy." (Appendice 7).
+ */
+export function avvisoRecord({ quandoVisto } = {}) {
+  apriFoglio('Nuovo: i Record', `
+      <p>In Cloro ora ci sono i record mondiali, europei e italiani, assoluti e di categoria. Li trovi nella Home, nella sezione Record.</p>
+      <p><a href="#/privacy">Abbiamo aggiornato l'Informativa privacy.</a></p>`, [
+    { testo: 'Apri i Record', secondario: true, azione: () => { location.hash = '#/record'; } },
+    { testo: 'Ho capito' },
+  ], { quandoChiuso: quandoVisto });
+}
+
 // Cambiando pagina il foglio si chiude.
 window.addEventListener('hashchange', () => aperta?.chiudi());
 
