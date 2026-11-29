@@ -3,7 +3,7 @@
 import { chromium } from 'playwright';
 import { writeFileSync } from 'node:fs';
 
-const URL = 'https://cloro.web.app/';
+const INDIRIZZO = 'https://cloro.web.app/';
 const PROFILI = [
   { nome: '4G', rtt: 80, giu: 9e6 / 8, su: 1.5e6 / 8, cpu: 4 },
   { nome: '3G buono', rtt: 150, giu: 1.6e6 / 8, su: 0.75e6 / 8, cpu: 4 },
@@ -34,7 +34,7 @@ async function misura(context, profilo, etichetta, { nuovaPagina = true, pagina 
   const suRichiesta = (r) => richieste.push({ u: r.url(), t: Date.now() });
   context.on('request', suRichiesta);
   const t0 = Date.now();
-  if (nuovaPagina) await page.goto(URL, { waitUntil: 'commit' });
+  if (nuovaPagina) await page.goto(INDIRIZZO, { waitUntil: 'commit' });
   else await page.reload({ waitUntil: 'commit' });
   let login = null;
   try {

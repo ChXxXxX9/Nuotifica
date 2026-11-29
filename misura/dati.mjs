@@ -46,6 +46,7 @@ async function prova(etichetta, url) {
 }
 
 // Realtime Database
+if (process.env.SOLO_AVVIO) process.exit(0);
 await prova('rtdb ic/v', `${rtdb}/ic/v.json`);
 await prova('rtdb ic/rif', `${rtdb}/ic/rif.json`);
 await prova('rtdb annata 2026', `${rtdb}/ann/s2026.json`);

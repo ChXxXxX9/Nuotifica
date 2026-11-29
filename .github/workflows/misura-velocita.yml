@@ -34,7 +34,7 @@ jobs:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
           mkdir -p "$RUNNER_TEMP/esiti"
-          node misura/dati.mjs "$RUNNER_TEMP/esiti" > "$RUNNER_TEMP/esiti/dati.txt" 2>&1 || echo "dati non riusciti, vedi esiti"
+          SOLO_AVVIO=1 node misura/dati.mjs "$RUNNER_TEMP/esiti" > "$RUNNER_TEMP/esiti/dati.txt" 2>&1 || echo "dati non riusciti, vedi esiti"
       - name: Apertura dell'app
         working-directory: misura
         run: |
