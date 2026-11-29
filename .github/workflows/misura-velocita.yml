@@ -6,6 +6,7 @@ on:
   push:
     branches: [misura-velocita]
     paths: ['misura/**', '.github/workflows/misura-velocita.yml']
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -20,6 +21,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -28,14 +31,28 @@ jobs:
         run: |
           npm init -y >/dev/null
           npm i --no-audit --no-fund playwright@1.49.1 >/dev/null
-          npx playwright install --with-deps chromium >/dev/null
+          npx playwright install --with-deps chromium webkit >/dev/null
+      - name: Due versioni da confrontare (pubblicata e nuova)
+        run: |
+          for v in main veloce; do
+            git worktree add -q "$RUNNER_TEMP/$v" "origin/$v"
+            cp -r "$RUNNER_TEMP/$v/public" "$RUNNER_TEMP/sito-$v"
+            (cd "$RUNNER_TEMP/$v" && node strumenti/impacchetta.mjs "$RUNNER_TEMP/sito-$v" "misura-$v")
+          done
+      - name: Confronto
+        working-directory: misura
+        run: |
+          mkdir -p "$RUNNER_TEMP/esiti"
+          node confronto.mjs "$RUNNER_TEMP/sito-main" "$RUNNER_TEMP/sito-veloce" "$RUNNER_TEMP/esiti" > "$RUNNER_TEMP/esiti/confronto.txt" 2>&1 || echo "confronto non riuscito, vedi esiti"
       - name: Pesi delle letture
+        if: false
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
           mkdir -p "$RUNNER_TEMP/esiti"
           SOLO_AVVIO=1 node misura/dati.mjs "$RUNNER_TEMP/esiti" > "$RUNNER_TEMP/esiti/dati.txt" 2>&1 || echo "dati non riusciti, vedi esiti"
       - name: Apertura dell'app
+        if: false
         working-directory: misura
         run: |
           node avvio.mjs "$RUNNER_TEMP/esiti" > "$RUNNER_TEMP/esiti/avvio.txt" 2>&1 || echo "avvio non riuscito, vedi esiti"
