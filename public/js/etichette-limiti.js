@@ -4,7 +4,7 @@
 import {
   api, conCache, esc, eNascosto,
 } from './nucleo.js';
-import { codici, stagioneDi } from './formato.js';
+import { codici, valePerLimite } from './formato.js';
 
 let conEtichetta = [];
 // Record (sezione Record): tempo → etichette, solo con un abbinamento sicuro (stesso atleta, tempo, gara, vasca e
@@ -106,10 +106,10 @@ function soloLimiti({
   t, c, v, sx, y, d, tp,
 }) {
   if (!conEtichetta.length || !(t > 0) || !c || !y || !d || !['M', 'F'].includes(sx) || tp === 'p') return [];
-  const st = stagioneDi(d);
   const viste = new Map();
   for (const l of conEtichetta) {
-    if (String(l.st) !== st || Number(l.vasca) !== Number(v)) continue;
+    // Solo i tempi del periodo per qualificarsi (o, se non c'è, della stagione del set): i più vecchi non hanno l'etichetta.
+    if (!valePerLimite(l, d) || Number(l.vasca) !== Number(v)) continue;
     const cod = codici(y, sx, l.st);
     const lim = [...[...cod].reverse(), '*'].map((x) => l.t?.[`${c}|${sx}|${x}`]).find(Boolean);
     const corta = String(l.etichetta).trim();

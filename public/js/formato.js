@@ -157,3 +157,37 @@ export const nomeStagione = (st) => `${st}/${String(Number(st) + 1).slice(2)}`;
 export const codici = (anno, sesso, stagione) => codiciAtleta(anno, sesso, stagione, regoleAttuali);
 export const nomeCodice = nomeCodiceBase;
 export { codiciPerSesso };
+
+/* ---------- tempi limite: periodo per qualificarsi ---------- */
+
+/**
+ * Un tempo vale per un set di tempi limite? Se l'admin ha scritto il periodo per qualificarsi (dal/al), solo i
+ * tempi nuotati in quel periodo (prima sono "vecchi", dopo il periodo è chiuso); altrimenti i tempi della
+ * stagione del set, come prima.
+ */
+export function valePerLimite(l, d) {
+  if (!d || !l) return false;
+  if (l.dal || l.al) return (!l.dal || d >= l.dal) && (!l.al || d <= l.al);
+  return stagioneDi(d) === String(l.st);
+}
+
+const fmtDataAnno = new Intl.DateTimeFormat('it-IT', {
+  day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
+});
+const dataAnno = (iso) => fmtDataAnno.format(new Date(`${iso}T12:00:00Z`)).replace(/\./g, '');
+
+/**
+ * Il periodo per qualificarsi, da mostrare: "Per qualificarsi: dal 1 ott 2026 al 15 mar 2027 · mancano 105 giorni"
+ * (null se l'admin non l'ha scritto).
+ */
+export function testoPeriodoLimite(l, oggiIso = oggi()) {
+  if (!l?.dal && !l?.al) return null;
+  const quando = l.dal && l.al ? `dal ${dataAnno(l.dal)} al ${dataAnno(l.al)}` : l.al ? `fino al ${dataAnno(l.al)}` : `dal ${dataAnno(l.dal)} in poi`;
+  const pezzi = [`Per qualificarsi: ${quando}`];
+  if (l.dal && oggiIso < l.dal) pezzi.push('non è ancora aperto');
+  else if (l.al) {
+    const giorni = Math.round((Date.parse(`${l.al}T12:00:00Z`) - Date.parse(`${oggiIso}T12:00:00Z`)) / 86_400_000);
+    pezzi.push(giorni < 0 ? 'chiuso' : giorni === 0 ? 'ultimo giorno oggi' : giorni === 1 ? 'manca 1 giorno' : `mancano ${giorni} giorni`);
+  }
+  return pezzi.join(' · ');
+}

@@ -5,10 +5,10 @@ import {
 } from './nucleo.js';
 import {
   tempo, nomeGara, ordineGara, giorno, iniziali, differenza, codici, stagioneCorrente, stagioneDi, nomeStagione,
-  etichettaTipo, fraseTipo,
+  etichettaTipo, fraseTipo, testoPeriodoLimite, oggi,
 } from './formato.js';
 import {
-  leggiLimiti, limitiSeguiti, limitePer, migliore, rispettoAlLimite, leggiTempo, nomeCategoriaAtleta, REGIONI,
+  leggiLimiti, limitiSeguiti, limitePer, migliore, miglioreNelPeriodo, rispettoAlLimite, leggiTempo, nomeCategoriaAtleta, REGIONI,
 } from './viste-classifiche.js';
 import { coriandoli } from './coriandoli.js';
 import { leggiAtletaItalia as datiItalia, testoRicerca, leggiRigaRicerca } from './dati-italia.js';
@@ -619,11 +619,12 @@ export async function vistaAtleta(k) {
   function esitiLimiti() {
     if (!limiti) return [];
     const cat = codici(a.y, a.sx, st);
-    return limitiSeguiti(limiti).filter((l) => String(l.st) === st).map((l) => {
+    // I set della stagione, e quelli il cui periodo per qualificarsi è ancora aperto (anche a cavallo di due stagioni).
+    return limitiSeguiti(limiti).filter((l) => String(l.st) === st || (l.al && l.al >= oggi())).map((l) => {
       const gareL = [...new Set(Object.keys(l.t ?? {}).map((x) => x.split('|')[0]))];
       const voci = gareL.map((c) => {
         const lim = limitePer(l, c, a.sx, cat);
-        const sb = lim ? migliore(risultati, c, l.vasca, st) : null;
+        const sb = lim ? miglioreNelPeriodo(risultati, c, l) : null;
         return lim && sb ? { c, lim, sb, esito: rispettoAlLimite(sb.t, lim) } : null;
       }).filter(Boolean).sort((x, y) => ordineGara(x.c) - ordineGara(y.c));
       return { l, voci };
@@ -640,7 +641,7 @@ export async function vistaAtleta(k) {
     const presi = voci.filter((v) => v.esito.tipo === 'preso').length;
     return `
           <details class="scheda limite-atleta">
-            <summary><span><b>${esc(l.nome)}</b><small>Vasca ${l.vasca} m${codici(a.y, a.sx, st).length ? ` · ${esc(nomeCategoriaAtleta(codici(a.y, a.sx, st), a.sx))}` : ''}</small></span><span class="conta-limiti">${presi ? `${presi} ${presi === 1 ? 'preso' : 'presi'} su ${voci.length}` : `${voci.length} ${voci.length === 1 ? 'gara' : 'gare'}`}</span></summary>
+            <summary><span><b>${esc(l.nome)}</b><small>Vasca ${l.vasca} m${codici(a.y, a.sx, st).length ? ` · ${esc(nomeCategoriaAtleta(codici(a.y, a.sx, st), a.sx))}` : ''}</small>${testoPeriodoLimite(l) ? `<small class="periodo-limite">${esc(testoPeriodoLimite(l))}</small>` : ''}</span><span class="conta-limiti">${presi ? `${presi} ${presi === 1 ? 'preso' : 'presi'} su ${voci.length}` : `${voci.length} ${voci.length === 1 ? 'gara' : 'gare'}`}</span></summary>
             <ul class="limiti-atleta">${voci.map((v) => `
               <li class="esito-${v.esito.tipo}"><span>${esc(nomeGara(v.c, { breve: true }))}</span><b>${esc(tempo(v.sb.t))}</b><small>${v.esito.tipo === 'preso' ? 'preso ✓' : `${v.esito.tipo === 'quasi' ? 'quasi! ' : ''}manca ${esc(tempo(v.esito.diff))}`} · limite ${esc(tempo(v.lim))}</small></li>`).join('')}
             </ul>

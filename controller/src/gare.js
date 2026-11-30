@@ -313,7 +313,10 @@ export function confrontaLimiti(tempo, limiti, regole = REGOLE_BASE) {
   const codici = [...codiciAtleta(tempo.y, tempo.sesso, st, regole).reverse(), '*'];
   const esito = {};
   for (const l of limiti) {
-    if (String(l.st) !== String(st) || Number(l.vasca) !== Number(tempo.vasca)) continue;
+    // Periodo per qualificarsi (se l'admin l'ha scritto), altrimenti la stagione del set.
+    const data = tempo.data ?? '';
+    const nelPeriodo = l.dal || l.al ? (!l.dal || data >= l.dal) && (!l.al || data <= l.al) : String(l.st) === String(st);
+    if (!nelPeriodo || Number(l.vasca) !== Number(tempo.vasca)) continue;
     const limite = codici.map((c) => l.t?.[`${tempo.gara.codice}|${tempo.sesso}|${c}`]).find(Boolean);
     if (!limite) continue;
     if (tempo.t <= limite) {

@@ -4,7 +4,7 @@ import {
   stato, api, esc, barraTop, tabBar, disegna, caricamento, paginaErrore, conCache, percorso, memoria, avviso, conAttesa, eNascosto,
 } from './nucleo.js';
 import {
-  tempo, nomeGara, giorno, quando, stagioneCorrente, nomeStagione, stagioneDi, differenza,
+  tempo, nomeGara, giorno, quando, stagioneCorrente, nomeStagione, stagioneDi, differenza, valePerLimite, testoPeriodoLimite,
   codici, nomeCodice, etichettaTipo,
 } from './formato.js';
 import { punti } from './punti.js';
@@ -409,6 +409,12 @@ export function migliore(risultati, codice, vasca, st) {
     .sort((a, b) => a.t - b.t)[0] ?? null;
 }
 
+/** Miglior tempo di un atleta per un set di tempi limite: nel periodo per qualificarsi (o nella stagione del set). */
+export function miglioreNelPeriodo(risultati, codice, l) {
+  return risultati.filter((v) => v.t && v.c === codice && Number(v.v) === Number(l.vasca) && valePerLimite(l, v.d))
+    .sort((a, b) => a.t - b.t)[0] ?? null;
+}
+
 /** Stato di un atleta rispetto a un limite: preso, quasi (mezzo secondo), manca. */
 export function rispettoAlLimite(t, limite) {
   if (!t || !limite) return null;
@@ -440,6 +446,7 @@ export async function vistaLimiti() {
             <a href="#/limiti/${encodeURIComponent(l.id)}">
               <b>${esc(l.nome)}${l.etichetta ? ` ${htmlEtichetta({ corta: l.etichetta, lunga: l.etichettaLunga, colore: l.colore })}` : ''}</b>
               <small>${esc(`Vasca ${l.vasca} m · stagione ${nomeStagione(l.st)} · ${Object.keys(l.t ?? {}).length} tempi`)}</small>
+              ${testoPeriodoLimite(l) ? `<small class="periodo-limite">${esc(testoPeriodoLimite(l))}</small>` : ''}
             </a>
             <label class="interruttore"><input type="checkbox" data-segui-limite="${esc(l.id)}" ${seguiti.has(l.id) ? 'checked' : ''}><span>Seguo</span></label>
           </li>`).join('')}</ul>` : '<div class="vuoto"><strong>Ancora nessun tempo limite</strong>Appena vengono pubblicati li trovi qui, con una notifica.</div>'}
@@ -476,7 +483,9 @@ function colonnaLimite(l, codice, sx, y) {
 export function qualificati(righe, l, { c, sx, cat }) {
   const lim = l.t?.[`${c}|${sx}|${cat}`];
   if (!lim) return [];
-  return righe.filter((r) => r.valore && r.valore <= lim && colonnaLimite(l, c, sx, r.y) === cat);
+  return righe.filter((r) => r.valore && r.valore <= lim && colonnaLimite(l, c, sx, r.y) === cat
+    // Con il periodo per qualificarsi, solo i tempi nuotati nel periodo.
+    && (!(l.dal || l.al) || valePerLimite(l, r.d)));
 }
 
 export async function vistaLimite(id) {
@@ -575,7 +584,7 @@ export async function vistaLimite(id) {
     const lim = l.t[`${scelto.c}|${sx}|${scelto.cat}`];
     const nomeCol = scelto.cat === '*' ? 'tutte le categorie' : nomeCodice(scelto.cat, sx);
     const miei = schede.filter((a) => a && a.sx === sx && colonnaLimite(l, scelto.c, sx, a.y) === scelto.cat).map((a) => {
-      const sb = migliore(a.r ?? [], scelto.c, l.vasca, l.st);
+      const sb = miglioreNelPeriodo(a.r ?? [], scelto.c, l);
       return { a, sb, esito: sb ? rispettoAlLimite(sb.t, lim) : null };
     });
     let pos = 0;
@@ -598,15 +607,15 @@ export async function vistaLimite(id) {
           <button class="segmento" role="tab" data-dove="it" aria-selected="${dove === 'it'}">Italia</button>
         </div>
         ${miei.length ? `<ul class="limiti-atleta" style="margin-top:10px">${miei.map(({ a, sb, esito }) => `
-          <li class="esito-${esito?.tipo ?? 'manca'}"><span><a href="#/atleta/${encodeURIComponent(a.k)}">${esc(a.n)}</a></span><b>${sb ? esc(tempo(sb.t)) : '–'}</b><small>${!sb ? 'nessun tempo in stagione' : esito.tipo === 'preso' ? 'preso ✓' : `manca ${esc(differenza(esito.diff).replace('+', ''))}`}</small></li>`).join('')}</ul>` : ''}
+          <li class="esito-${esito?.tipo ?? 'manca'}"><span><a href="#/atleta/${encodeURIComponent(a.k)}">${esc(a.n)}</a></span><b>${sb ? esc(tempo(sb.t)) : '–'}</b><small>${!sb ? (l.dal || l.al ? 'nessun tempo nel periodo' : 'nessun tempo in stagione') : esito.tipo === 'preso' ? 'preso ✓' : `manca ${esc(differenza(esito.diff).replace('+', ''))}`}</small></li>`).join('')}</ul>` : ''}
         ${q.stato === 'carico' ? '<p class="caricamento">Carico la graduatoria…</p>'
     : q.stato === 'preparo' ? `<p class="avviso-preparazione">Sto preparando la graduatoria ${dove === 'it' ? 'nazionale' : 'del Lazio'} di questa gara: di solito è pronta in un minuto o due, puoi restare qui.</p>`
       : q.stato === 'lenta' ? '<p class="nota">La graduatoria ci sta mettendo più del solito: riprova tra qualche minuto.</p>'
         : q.stato === 'errore' ? `<p class="errore">${esc(q.errore ?? 'Graduatoria non disponibile adesso.')}</p>`
           : q.stato === 'manca' ? '<p class="nota">La graduatoria di questa stagione non c\'è ancora: si carica di notte.</p>'
-            : q.righe.length ? `<p class="nota" style="margin-top:10px">${q.righe.length} ${q.righe.length === 1 ? 'atleta' : 'atleti'} ${dove === 'it' ? 'in Italia' : 'nel Lazio'} con un tempo uguale o migliore nella stagione ${esc(nomeStagione(l.st))}, vasca da ${l.vasca} m${q.agg ? ` (graduatorie aggiornate ${esc(quando(q.agg))})` : ''}.</p>
+            : q.righe.length ? `<p class="nota" style="margin-top:10px">${q.righe.length} ${q.righe.length === 1 ? 'atleta' : 'atleti'} ${dove === 'it' ? 'in Italia' : 'nel Lazio'} con un tempo uguale o migliore ${esc(l.dal || l.al ? 'nel periodo per qualificarsi' : `nella stagione ${nomeStagione(l.st)}`)}, vasca da ${l.vasca} m${q.agg ? ` (graduatorie aggiornate ${esc(quando(q.agg))})` : ''}.</p>
               <ol class="classifica">${righe}</ol>`
-              : `<p class="nota" style="margin-top:10px">Ancora nessuno ${dove === 'it' ? 'in Italia' : 'nel Lazio'} sotto questo tempo nella stagione ${esc(nomeStagione(l.st))}. Le graduatorie arrivano uno o due giorni dopo la gara.</p>`}
+              : `<p class="nota" style="margin-top:10px">Ancora nessuno ${dove === 'it' ? 'in Italia' : 'nel Lazio'} sotto questo tempo ${esc(l.dal || l.al ? 'nel periodo per qualificarsi' : `nella stagione ${nomeStagione(l.st)}`)}. Le graduatorie arrivano uno o due giorni dopo la gara.</p>`}
       </section>`;
   };
 
@@ -616,7 +625,7 @@ export async function vistaLimite(id) {
       const cat = codici(a.y, a.sx, l.st);
       const voci = gare.map((c) => {
         const lim = limitePer(l, c, a.sx, cat);
-        const sb = lim ? migliore(a.r ?? [], c, l.vasca, l.st) : null;
+        const sb = lim ? miglioreNelPeriodo(a.r ?? [], c, l) : null;
         return lim && sb ? { c, lim, sb, esito: rispettoAlLimite(sb.t, lim) } : null;
       }).filter(Boolean);
       return { a, cat, voci };
@@ -625,6 +634,7 @@ export async function vistaLimite(id) {
       ${barraTop({ indietro: true })}
       <main class="pagina">
         <h1 class="titolo-pagina" style="font-size:24px">${esc(l.nome)}</h1>
+        ${testoPeriodoLimite(l) ? `<p class="periodo-limite">${esc(testoPeriodoLimite(l))}</p>` : ''}
         <p class="intro">${esc(`Vasca ${l.vasca} m · stagione ${nomeStagione(l.st)}`)}${l.etichetta ? ` · etichetta ${htmlEtichetta({ corta: l.etichetta, lunga: l.etichettaLunga, colore: l.colore })} sui tempi che li rispettano` : ''}</p>
         <div class="segmenti" role="tablist" aria-label="Sesso">
           ${['M', 'F'].filter((x) => categorieDi(x).length).map((x) => `<button class="segmento" role="tab" data-sx="${x}" aria-selected="${sx === x}">${x === 'M' ? 'Maschi' : 'Femmine'}</button>`).join('')}

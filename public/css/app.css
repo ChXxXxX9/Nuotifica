@@ -1483,6 +1483,8 @@ a.chip { text-decoration: none; display: inline-flex; align-items: center; white
 .limite-atleta > summary::after { content: '▾'; color: var(--tenue); transition: transform 0.2s; }
 .limite-atleta[open] > summary::after { transform: rotate(180deg); }
 .limite-atleta[open] > summary { margin-bottom: 8px; }
+.periodo-limite { color: var(--acqua); font-size: 12px; font-weight: 700; }
+p.periodo-limite { margin: -4px 0 8px; font-size: 13px; }
 .conta-limiti { margin-left: auto; color: var(--tenue); font-size: 12px; font-weight: 700; white-space: nowrap; }
 .link-set-limiti { display: inline-block; margin-top: 8px; font-size: 13px; font-weight: 700; text-decoration: none; }
 .limiti-atleta { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
