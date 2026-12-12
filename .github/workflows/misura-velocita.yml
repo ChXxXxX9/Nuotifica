@@ -27,16 +27,16 @@ jobs:
         with:
           node-version: 22
       - name: Liste dei record
+        if: false
         env:
           FONTI_RECORD: ${{ secrets.FONTI_RECORD }}
         run: |
           mkdir -p "$RUNNER_TEMP/esiti"
           node misura/sonda-record.mjs "$RUNNER_TEMP/esiti"
-      - name: Giro dei record (prova sui dati veri)
+      - name: Tempi da record in attesa (sola lettura)
         env:
-          FONTI_RECORD: ${{ secrets.FONTI_RECORD }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-        run: node misura/record-prova.mjs "$RUNNER_TEMP/esiti"
+        run: node misura/record-attesa.mjs "$RUNNER_TEMP/esiti"
       - name: Playwright
         if: false
         working-directory: misura
