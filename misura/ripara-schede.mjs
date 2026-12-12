@@ -59,6 +59,7 @@ for (const [id, g] of Object.entries(live.gare ?? {})) {
           if (g.al >= ieri) attivi.add(r.k);
           const chiave = `${r.k}|${ev.c}|${valore(r)}`;
           righe.set(chiave, (righe.get(chiave) ?? 0) + 1);
+          righe.set(`${r.k}|${ev.c}`, (righe.get(`${r.k}|${ev.c}`) ?? 0) + 1);
         }
       }
     }
@@ -79,6 +80,7 @@ function sistema(k, r) {
     perGruppo.get(chiave).push(n);
   });
   const togli = new Set();
+  const tipi = new Map();
   const nuovoId = new Map();
   const presi = new Set(); // id di adesso già usati in questa scheda
   for (const [chiave, indici] of perGruppo) {
@@ -90,7 +92,12 @@ function sistema(k, r) {
     // Prima quelli con l'id di adesso, poi quelli con il badge, poi in ordine.
     const ordine = [...indici].sort((a, b) => (esatto(b) - esatto(a)) || ((r[b].b ? 1 : 0) - (r[a].b ? 1 : 0)) || a - b);
     ordine.forEach((n, pos) => {
-      if (pos >= quante) { togli.add(n); return; }
+      if (pos >= quante) {
+        togli.add(n);
+        // (per l'esito: doppione, tempo corretto dalla fonte, o atleta che in quella gara non c'è più)
+        tipi.set(n, quante ? 'doppione' : (g.righe.get(`${k}|${c}`) ? 'corretto' : 'sparito'));
+        return;
+      }
       if (esatto(n) && !presi.has(idDi(n))) { presi.add(idDi(n)); return; }
       // Id vecchio: si cerca l'id di adesso di questo atleta con lo stesso valore (unico).
       const candidati = [...g.ids].filter(([rid, x]) => !presi.has(rid) && x.v === v && x.k === k).map(([rid]) => rid);
@@ -104,7 +111,7 @@ function sistema(k, r) {
   }
   const resto = [];
   r.forEach((x, n) => {
-    if (togli.has(n)) { via.push(x); return; }
+    if (togli.has(n)) { via.push({ ...x, tipo: tipi.get(n) }); return; }
     if (nuovoId.has(n)) { rinominati.push({ da: x.i, a: nuovoId.get(n) }); resto.push({ ...x, i: nuovoId.get(n) }); return; }
     resto.push(x);
   });
@@ -114,7 +121,7 @@ function sistema(k, r) {
 const schede = await db.leggiTanti([...chiavi].map((k) => `atleti/${k}`));
 const uscita = {
   scrivi: SCRIVI, gare: gare.size, saltate, atleti: chiavi.size, attivi: attivi.size, schede: 0, tolti: 0, rinominati: 0, primati: 0, lavori: 0,
-  date1970: {}, perGara: {}, dettaglio: [], verifiche: [],
+  date1970: {}, perGara: {}, tipi: {}, tipiPerGara: {}, dettaglio: [], verifiche: [],
 };
 for (const [, doc] of schede) {
   for (const x of doc?.r ?? []) if (x.d && x.d < '2000') uscita.date1970[x.g ?? '?'] = (uscita.date1970[x.g ?? '?'] ?? 0) + 1;
@@ -137,9 +144,12 @@ for (const [percorso, letta] of schede) {
   uscita.rinominati += rinominati.length;
   for (const x of via) {
     uscita.perGara[x.g] = (uscita.perGara[x.g] ?? 0) + 1;
+    uscita.tipi[x.tipo] = (uscita.tipi[x.tipo] ?? 0) + 1;
+    uscita.tipiPerGara[`${x.g}|${x.tipo}`] = (uscita.tipiPerGara[`${x.g}|${x.tipo}`] ?? 0) + 1;
     toccateGare.set(x.g, true);
   }
   if (SCRIVI) await db.aggiorna(percorso, { r: resto, agg: comeData(adesso) });
+  // (il campo "tipo" serve solo all'esito: nelle schede non entra)
 
   const cambi = [];
   if (via.length) {
@@ -179,7 +189,9 @@ for (const [percorso, letta] of schede) {
   if (uscita.dettaglio.length < 400 || IMPRONTE.includes(impronta(k))) {
     uscita.dettaglio.push({
       h: impronta(k),
-      via: via.map((x) => ({ g: x.g, i: x.i, c: x.c, v: x.v, t: x.t, x: x.x, d: x.d, b: x.b ?? null })),
+      via: via.map((x) => ({ g: x.g, i: x.i, c: x.c, v: x.v, t: x.t, x: x.x, d: x.d, b: x.b ?? null, tipo: x.tipo })),
+      // risultati della stessa gara rimasti, per controllo
+      resto: resto.filter((x) => via.some((y) => y.g === x.g && y.c === x.c)).map((x) => ({ g: x.g, c: x.c, t: x.t, b: x.b ?? null, d: x.d })),
       rinominati: rinominati.length,
       cambi,
     });
@@ -217,4 +229,5 @@ for (const k of [...chiavi].filter((x) => IMPRONTE.includes(impronta(x)))) {
 
 writeFileSync(`${cartella}/ripara-schede.json`, JSON.stringify(uscita, null, 1));
 const date1970 = Object.values(uscita.date1970).reduce((a, b) => a + b, 0);
+console.log(`Tolti per tipo: ${JSON.stringify(uscita.tipi)}.`);
 console.log(`Scrive: ${SCRIVI ? 'sì' : 'no'}; gare: ${uscita.gare} (saltate ${saltate}); atleti: ${uscita.atleti}; schede da sistemare: ${uscita.schede}; risultati tolti: ${uscita.tolti}; id aggiornati: ${uscita.rinominati}; primati cambiati: ${uscita.primati}; gare da rileggere: ${uscita.lavori}; date prima del 2000: ${date1970}.`);
