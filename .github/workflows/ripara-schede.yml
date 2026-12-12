@@ -1,0 +1,79 @@
+name: Ripulitura delle schede (una volta)
+
+# Domenica 13/12/2026, una volta sola (ok di Christian del 12/12 sera): toglie dalle schede degli atleti i doppioni
+# e i tempi sbagliati delle gare in diretta, ricalcola i personali che venivano da quei tempi e chiede
+# "Rileggi la gara" (vedi strumenti/ripara-schede.mjs). Alle 9:05, dopo che si azzerano le scritture di Firestore;
+# alle 10:05 un secondo giro allinea i badge delle schede a quelli delle gare rilette. Nei log solo numeri,
+# esiti solo cifrati. Da togliere dopo l'uso.
+on:
+  schedule:
+    - cron: '5 8 13 12 *'
+    - cron: '5 9 13 12 *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: indagine
+  cancel-in-progress: false
+
+jobs:
+  ripara:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Solo il 13/12/2026 (o a mano)
+        id: giorno
+        run: |
+          if [ "$(TZ=Europe/Rome date +%F)" = "2026-12-13" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "ok=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "Non è il 13/12/2026: niente da fare."
+          fi
+      - uses: actions/checkout@v5
+        if: steps.giorno.outputs.ok == '1'
+      - uses: actions/setup-node@v5
+        if: steps.giorno.outputs.ok == '1'
+        with:
+          node-version: 22
+      - name: Ripulitura
+        if: steps.giorno.outputs.ok == '1'
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          RIPARA: '1'
+        run: |
+          mkdir -p "$RUNNER_TEMP/esiti"
+          node strumenti/ripara-schede.mjs "$RUNNER_TEMP/esiti"
+      - name: Esiti (solo cifrati)
+        if: always() && steps.giorno.outputs.ok == '1'
+        run: |
+          cat > "$RUNNER_TEMP/pub.pem" <<'CHIAVE'
+          -----BEGIN PUBLIC KEY-----
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAqm39n6Y/tgiSblTY0JoX
+          n7VpWtMMXHDnP6rlr0H5+5JroOtu3+kt9QkPrY8PJ4S9Ewz+Px/iIgoVBGRtV+gx
+          ekcjqyE8HZvq0vJRJRv6nmzaBlKBuU1pCpb+pUoLz9Tuf9YmW7ha49fJ6PAK+mb0
+          ISa8tmtVAvqI6Ekaq+8uJbd+nf7PCXX5jvaAiikAPUtrgAtPz50oCsMfNBEnV8YP
+          lEvA63uoABWLqS+1A8XEFSsm7L6RgmtuV/ivtNw1TImSObTaCt3TidA+Qq78HFtT
+          lemj8na6M1oI4u7nL6FVHqP1f0+Wkc0V+aV6Ddi7OLRp2czwFQN0e9hGxSGKa/uv
+          T1cpczZyyMb4AB2pyQiLrwytqZfSS/MqFBlmm06jNzCQq3j5W93FI2Povx/TMJH2
+          aIPxLAUXBgMOuCcdjiYYyIr38azln4JMDEjUkloPhuLlaU+cuFcMGkdf8GVDKSyS
+          /NbotyFrJaG5rU7klUl/wD1GVjdxvx7HRMRMtAeF92ENAgMBAAE=
+          -----END PUBLIC KEY-----
+          CHIAVE
+          cd "$RUNNER_TEMP"
+          mkdir -p esiti
+          tar czf esiti.tgz esiti
+          openssl rand -out k.bin 32
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in esiti.tgz -out esiti.tgz.enc -pass file:k.bin
+          openssl pkeyutl -encrypt -pubin -inkey pub.pem -pkeyopt rsa_padding_mode:oaep -in k.bin -out k.bin.enc
+          mkdir cifrati && mv esiti.tgz.enc k.bin.enc cifrati/
+          rm -rf esiti esiti.tgz k.bin
+          cd cifrati
+          ramo="indagine-ripara-$(TZ=Europe/Rome date +%H%M)"
+          git init -q -b "$ramo"
+          git config user.name "Cloro"
+          git config user.email "noreply@cloro.web.app"
+          git add -A
+          git commit -qm "Esiti cifrati (ripulitura delle schede)"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "$ramo"
