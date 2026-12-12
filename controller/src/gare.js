@@ -413,6 +413,9 @@ export async function storiaAtleti({ db, rtdb, chiavi }) {
   return storia;
 }
 
+/** Un tempo è possibile se non è più veloce di 0,38 secondi al metro (i record del mondo sono sopra 0,41). */
+export const tempoPossibile = (r) => !r.ms || !r.gara?.dist || r.ms >= r.gara.dist * 380;
+
 /** Gare con sedi da ricalcolare (Admin → Rileggi la gara), anche fuori dai giorni di gara. */
 function gareDaRicalcolare(stato) {
   return Object.entries(stato?.gare ?? {})
@@ -553,6 +556,12 @@ export async function aggiornaGare({
       log(`${g.nome}: ancora nessun risultato.`);
       continue;
     }
+    // Tempi impossibili (più veloci di 0,38 secondi al metro, sotto i record del mondo): durante la gara la
+    // fonte a volte mostra un valore provvisorio sbagliato. La riga si salta finché il tempo non è giusto,
+    // così non diventa un personale, un record in attesa o una notifica.
+    const lette = righe.length;
+    righe = righe.filter(tempoPossibile);
+    if (righe.length < lette) log(`Sede ${sedeBreve(s.sede)}: ${lette - righe.length} tempi impossibili saltati.`);
     const noti = prima && !ricalcola ? leggiNoti((await db.leggi(`stato-live/${s.sede}`))?.righe) : new Map();
     // Storico datato degli atleti con un tempo nuovo (per PB e SB giusti anche se la gara si rilegge).
     const conTempoNuovo = righe.filter((r) => r.ms && r.atleta.chiave && !r.gara.staffetta

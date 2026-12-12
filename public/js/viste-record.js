@@ -74,7 +74,11 @@ export async function vistaRecord() {
     const elenco = (doc?.r ?? []).filter(filtra).sort(ordina);
     const individuali = elenco.filter((r) => !r.st);
     const staffette = elenco.filter((r) => r.st);
-    const attesa = (doc?.attesa ?? []).filter(filtra).filter((a) => !nascosto(a)).sort(ordina);
+    const recordDi = new Map((doc?.r ?? []).map((r) => [r.id, r.t]));
+    const attesa = (doc?.attesa ?? []).filter(filtra).filter((a) => !nascosto(a))
+      // (un tempo troppo più veloce del record è un errore nei dati: non si mostra)
+      .filter((a) => !recordDi.has(a.id) || Number(a.t) >= Number(recordDi.get(a.id)) * 0.96)
+      .sort(ordina);
     const categorie = CATEGORIE.filter(([id]) => scelta.sx === 'M' || id !== 'ragazzi-14');
     disegna(`
       ${barraTop({ indietro: true })}

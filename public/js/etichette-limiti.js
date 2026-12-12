@@ -38,7 +38,10 @@ export function impostaRecord(doc) {
   for (const r of ordinati(doc?.r)) {
     if (!r.nascosto && !r.st) aggiungi(r, { corta: SIGLA_RECORD[r.tipo], lunga: nomeRecord(r), record: true, o: ORDINE_RECORD(r) });
   }
+  // Un tempo troppo più veloce del record (più del 4%) è un errore nei dati della gara: niente etichetta.
+  const recordDi = new Map((doc?.r ?? []).map((r) => [r.id, r.t]));
   for (const a of ordinati(doc?.attesa)) {
+    if (recordDi.has(a.id) && Number(a.t) < Number(recordDi.get(a.id)) * 0.96) continue;
     aggiungi(a, { corta: SIGLA_RECORD[a.tipo], lunga: TESTO_ATTESA, record: true, attesa: true, o: ORDINE_RECORD(a) });
   }
 }

@@ -247,3 +247,18 @@ test('record: una lista letta per la prima volta non ha record nuovi', () => {
   assert.equal(dopo.nuovi.length, 0);
   assert.equal(dopo.r[1].visto, '2024-12-14');
 });
+
+test('record: un tempo troppo più veloce del record è un errore nei dati, non un tempo in attesa', () => {
+  const record = [{ id: 'italiano-assoluti-25-F-1500SL', t: 918900, d: '2026-12-04' }];
+  const riga = (ms) => ({
+    riga: {
+      ms, sesso: 'F', gara: leggiGara('1500 m Stile Libero'), data: '2026-12-05', atleta: { anno: 2008, nome: 'Ada Prova', chiave: 'prova-ada-2008' },
+    },
+    uscita: { k: 'prova-ada-2008', t: ms },
+  });
+  const gara = { id: 'g', vasca: 25, luogo: 'Roma', dal: '2026-12-05' };
+  assert.equal(tempiDaRecord({ righe: [riga(4930)], gara, record }).length, 0);
+  assert.equal(tempiDaRecord({ righe: [riga(916000)], gara, record }).length, 1);
+  // E quelli già salvati escono al giro dopo.
+  assert.equal(fuoriAttesa({ id: 'italiano-assoluti-25-F-1500SL', t: 4930, d: '2026-12-05' }, record, '2026-12-12'), true);
+});

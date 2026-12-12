@@ -19,3 +19,11 @@ test('tempi limite: con il periodo per qualificarsi contano solo i tempi nel per
   assert.equal(confrontaLimiti(tempo('2026-05-31'), [conPeriodo]).limite, undefined);
   assert.equal(confrontaLimiti(tempo('2027-03-16'), [conPeriodo]).limite, undefined);
 });
+
+test('gare: un tempo impossibile (valore provvisorio sbagliato della fonte) si salta', async () => {
+  const { tempoPossibile } = await import('../src/gare.js');
+  assert.equal(tempoPossibile({ ms: 4930, gara: leggiGara('1500 m Stile Libero') }), false);
+  assert.equal(tempoPossibile({ ms: 20880, gara: leggiGara('50 m Stile Libero') }), true);
+  assert.equal(tempoPossibile({ ms: 188240, gara: leggiGara('4x100 m Stile Libero') }), true);
+  assert.equal(tempoPossibile({ ms: null, gara: leggiGara('100 m Dorso') }), true);
+});

@@ -255,8 +255,17 @@ export const recente = (x) => Boolean(x.visto) && x.d >= piuGiorni(x.visto, -GIO
 /** Un tempo in attesa esce quando entra nella lista (o un record uguale o migliore, più recente), o scade. */
 export function fuoriAttesa(a, record, oggi) {
   const entrato = record.some((x) => x.id === a.id && (x.t < a.t || (x.t === a.t && x.d >= a.d)));
-  return entrato || a.d < piuGiorni(oggi, -GIORNI_ATTESA);
+  // Un tempo troppo più veloce del record non è un record: è un errore nei dati della gara.
+  const impossibile = record.some((x) => x.id === a.id && !plausibile(a.t, x.t));
+  return entrato || impossibile || a.d < piuGiorni(oggi, -GIORNI_ATTESA);
 }
+
+/**
+ * Un tempo che batte un record di più del 4% non è credibile (i record migliorano di pochi decimi): di solito
+ * è un tempo sbagliato nei dati della gara (un passaggio, un tempo scritto male). Non diventa "in attesa".
+ */
+export const MARGINE_RECORD = 0.96;
+export const plausibile = (t, record) => Number(t) >= Number(record) * MARGINE_RECORD;
 
 /** Il record in vigore per un tempo nuotato in gara (per i tempi in attesa), per categoria dell'atleta. */
 export function categorieRecord(anno, sesso, data, regole = REGOLE_BASE) {
@@ -288,7 +297,7 @@ export function tempiDaRecord({ righe, gara, record, regole = REGOLE_BASE }) {
         if (!cats.length) continue;
         const id = idRecord({ tipo, cat, v: Number(gara.vasca), sx: x.sesso, c: x.gara.codice });
         const rec = perId.get(id);
-        if (!rec || x.ms > rec.t || (rec.d >= data && x.ms === rec.t)) continue;
+        if (!rec || x.ms > rec.t || (rec.d >= data && x.ms === rec.t) || !plausibile(x.ms, rec.t)) continue;
         trovati.push({
           id, tipo, cat, v: Number(gara.vasca), sx: x.sesso, c: x.gara.codice, t: x.ms, d: data,
           l: gara.luogo ?? '', n: x.atleta.nome, k: uscita.k, g: gara.id,
