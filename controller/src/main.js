@@ -375,7 +375,7 @@ async function principale() {
         db, rtdb, fonti: fontiRecord, scarica, invio, sito, adesso, eNascosto,
         nomiNascosti: [...NASCOSTI.entries()].map(([k, x]) => x?.n || k.replace(/-\d{4}$/, '').replace(/-/g, ' ')),
       });
-      if (!esito.saltato && process.env.GITHUB_ACTIONS) console.log(`::notice title=Record::${esito.record} record, ${esito.nuovi} nuovi, ${esito.attesa} in attesa, ${esito.abbinati} abbinati`);
+      if (!esito.saltato && process.env.GITHUB_ACTIONS) console.log(`::notice title=Record::${esito.record} record, ${esito.nuovi} nuovi, ${esito.abbinati} abbinati`);
     }
   } catch (e) {
     console.log(`::warning title=Record::${String(e.message).slice(0, 300)}`);

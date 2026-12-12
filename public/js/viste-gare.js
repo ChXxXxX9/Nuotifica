@@ -51,7 +51,7 @@ export function cartaGara(g, { li = true, href = null } = {}) {
   const s = statoGara(g);
   const info = s === 'programma'
     ? `${g.vasca ? `Vasca ${esc(g.vasca)} m · ` : ''}risultati a gara finita`
-    : [g.vasca ? `Vasca ${esc(g.vasca)} m` : '', g.conta ? `${g.conta} risultati` : (g.fonte === 'italia' ? 'risultati a gara finita' : '')].filter(Boolean).join(' · ');
+    : [g.vasca ? `Vasca ${esc(g.vasca)} m` : '', g.conta ? `${g.conta} risultati` : g.senza ? 'nessun risultato pubblicato' : (g.fonte === 'italia' ? 'risultati a gara finita' : '')].filter(Boolean).join(' · ');
   const a = `
     <a class="carta-gara stato-${s}" href="${href ?? (g.sede ? `#/gara/${esc(g.id)}?z=${esc(encodeURIComponent(g.sede))}` : `#/gara/${esc(g.id)}`)}">
       <span class="carta-gara-testa">
@@ -144,9 +144,10 @@ function paginaSenzaRisultati(voce, gara) {
         <h1>${esc(voce.nome)}</h1>
       </div>
       ${gara?.categorieAmmesse ? `<p class="nota">Categorie: ${esc(gara.categorieAmmesse)}</p>` : ''}
-      <div class="vuoto" style="margin-top:16px"><strong>${futura ? 'In programma' : 'Risultati in arrivo'}</strong>${futura
+      <div class="vuoto" style="margin-top:16px"><strong>${futura ? 'In programma' : voce.senza ? 'Nessun risultato pubblicato' : 'Risultati in arrivo'}</strong>${futura
     ? 'I risultati arrivano a gara finita: li trovi qui, e se segui qualcuno che nuota ti avvisiamo.'
-    : 'Per questa gara i risultati escono a gara finita: appena li riceviamo compaiono qui.'}</div>
+    : voce.senza ? 'Per questa gara non sono state pubblicate classifiche (per esempio manifestazioni promozionali o master).'
+      : 'Per questa gara i risultati escono a gara finita: appena li riceviamo compaiono qui.'}</div>
     </main>
     ${tabBar('gare')}`);
 }

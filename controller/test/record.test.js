@@ -1,8 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  classificaLista, listeDalMenu, righeLista, aggiornaElenco, tempiDaRecord, categorieRecord, fuoriAttesa,
-  unisciAttesa, giroRecord, nomeRecord, messaggioRecord, NOME_NASCOSTO, DOC_RECORD,
+  classificaLista, listeDalMenu, righeLista, aggiornaElenco, giroRecord, nomeRecord, messaggioRecord, NOME_NASCOSTO, DOC_RECORD,
 } from '../src/record.js';
 import { leggiGara } from '../src/tempi.js';
 
@@ -61,16 +60,14 @@ const letto = (x) => ({
   tipo: 'italiano', cat: 'assoluti', sx: 'M', v: 50, c: '100DO', t: 52000, d: '2025-07-01', l: 'Roma', n: 'Mario Rossi', ...x,
 });
 
-test('record: elenco, NUOVO, nascosti e tempi in attesa', () => {
+test('record: elenco, NUOVO e nascosti', () => {
   // Prima lettura: nessun record "nuovo" (visto = data del record).
   const uno = aggiornaElenco({ prima: null, letti: [letto()], oggi: '2026-11-29' });
   assert.equal(uno.r[0].visto, '2025-07-01');
   assert.equal(uno.nuovi.length, 0);
-  // Record nuovo alla lettura dopo: visto oggi (NUOVO per 5 giorni), e il tempo in attesa esce.
+  // Record nuovo alla lettura dopo: visto oggi (NUOVO per 5 giorni).
   const prima = {
     r: [{ ...uno.r[0], k: 'rossi-mario-2004' }],
-    attesa: [{ id: 'italiano-assoluti-50-M-100DO', t: 51800, d: '2026-11-20', k: 'verdi-ugo-2006' },
-      { id: 'italiano-assoluti-50-M-200DO', t: 110000, d: '2026-08-01', k: 'neri-ivo-2007' }],
   };
   const due = aggiornaElenco({
     prima, letti: [letto({ t: 51800, d: '2026-11-20', n: 'Ugo Verdi' })], oggi: '2026-11-29',
@@ -78,7 +75,6 @@ test('record: elenco, NUOVO, nascosti e tempi in attesa', () => {
   assert.equal(due.r[0].visto, '2026-11-29');
   assert.equal(due.nuovi.length, 1);
   assert.equal(due.r[0].k, undefined); // atleta diverso: l'abbinamento si rifà
-  assert.equal(due.attesa.length, 0); // uno entrato nella lista, l'altro scaduto (più di 60 giorni)
   // Lo stesso record alla lettura dopo resta com'è, con il suo abbinamento.
   const tre = aggiornaElenco({ prima: { r: [{ ...due.r[0], k: 'verdi-ugo-2006' }] }, letti: [letto({ t: 51800, d: '2026-11-20', n: 'Ugo Verdi' })], oggi: '2026-12-01' });
   assert.equal(tre.r[0].visto, '2026-11-29');
@@ -90,40 +86,6 @@ test('record: elenco, NUOVO, nascosti e tempi in attesa', () => {
   assert.equal(q.r[0].s, undefined);
   assert.equal(q.r[0].t, 52000);
   assert.equal(nomeRecord({ tipo: 'italiano', cat: 'ragazzi-14' }), 'Record italiano Ragazzi 14 anni');
-});
-
-test('record: categorie per i tempi in attesa (niente Esordienti, Ragazzi 14 anni)', () => {
-  // Stagione 2026/27: età = 2027 − anno di nascita.
-  assert.deepEqual(categorieRecord(2013, 'M', '2026-11-29'), ['assoluti', 'ragazzi', 'ragazzi-14']);
-  assert.deepEqual(categorieRecord(2012, 'M', '2026-11-29'), ['assoluti', 'ragazzi']);
-  assert.deepEqual(categorieRecord(2009, 'M', '2026-11-29'), ['assoluti', 'juniores']);
-  assert.deepEqual(categorieRecord(2008, 'M', '2026-11-29'), ['assoluti', 'cadetti']);
-  assert.deepEqual(categorieRecord(2014, 'M', '2026-11-29'), []);
-  assert.deepEqual(categorieRecord(2000, 'F', '2026-11-29'), ['assoluti']);
-});
-
-test('record: tempi da record trovati in una gara', () => {
-  const record = [
-    { id: 'italiano-ragazzi-50-M-100DO', t: 56000, d: '2024-07-01' },
-    { id: 'italiano-assoluti-50-M-100DO', t: 52000, d: '2025-07-01' },
-    { id: 'mondiale-assoluti-50-M-100DO', t: 51600, d: '2025-07-01' },
-  ];
-  const riga = (ms, anno, k = 'blu-leo-2011') => ({
-    riga: {
-      ms, sesso: 'M', gara: leggiGara('100 m Dorso'), data: '2026-11-29', atleta: { anno, nome: 'Leo Blu', chiave: k },
-    },
-    uscita: { k, t: ms },
-  });
-  const gara = { id: 'g1', vasca: 50, luogo: 'Roma', dal: '2026-11-29' };
-  const trovati = tempiDaRecord({ righe: [riga(55900, 2011), riga(57000, 2011, 'altro-x-2011'), riga(55000, 2014, 'giovane-y-2014')], gara, record });
-  assert.deepEqual(trovati.map((x) => `${x.id}|${x.k}`), ['italiano-ragazzi-50-M-100DO|blu-leo-2011']);
-  // Atleta nascosto (riga senza k): niente.
-  assert.equal(tempiDaRecord({ righe: [{ ...riga(51000, 2000), uscita: { t: 51000 } }], gara, record }).length, 0);
-  // Il più veloce per ogni record.
-  const unite = unisciAttesa([{ id: 'a', t: 100, d: '2026-11-01', k: 'x' }], [{ id: 'a', t: 99, d: '2026-11-02', k: 'y' }, { id: 'b', t: 5, d: '2026-11-02', k: 'y' }]);
-  assert.deepEqual(unite.map((x) => `${x.id}|${x.k}`).sort(), ['a|y', 'b|y']);
-  assert.equal(fuoriAttesa({ id: 'a', t: 99, d: '2026-11-02' }, [{ id: 'a', t: 99, d: '2026-11-02' }], '2026-11-29'), true);
-  assert.equal(fuoriAttesa({ id: 'a', t: 99, d: '2026-11-02' }, [{ id: 'a', t: 100, d: '2025-01-01' }], '2026-11-29'), false);
 });
 
 test('record: giro (liste, abbinamento sicuro, notifica a chi segue)', async () => {
@@ -206,14 +168,6 @@ function conFormato(rtdb) {
   };
 }
 
-test('record: la notifica di un tempo da record dice che è in attesa di omologazione', async () => {
-  const { messaggioTempo } = await import('../src/gare.js');
-  const m = messaggioTempo({ n: 'Leo Blu' }, {
-    k: 'blu-leo-2011', t: 55900, b: 'PB', gara: leggiGara('100 m Dorso'), rec: true,
-  }, { nome: 'Gara' }, 'https://x.app');
-  assert.match(m.corpo, /Tempo da record · in attesa di omologazione/);
-});
-
 test('record: liste in JSON (solo ratificati, staffette, ex aequo)', async () => {
   const { righeJson } = await import('../src/record.js');
   const r = (x) => ({
@@ -248,17 +202,3 @@ test('record: una lista letta per la prima volta non ha record nuovi', () => {
   assert.equal(dopo.r[1].visto, '2024-12-14');
 });
 
-test('record: un tempo troppo più veloce del record è un errore nei dati, non un tempo in attesa', () => {
-  const record = [{ id: 'italiano-assoluti-25-F-1500SL', t: 918900, d: '2026-12-04' }];
-  const riga = (ms) => ({
-    riga: {
-      ms, sesso: 'F', gara: leggiGara('1500 m Stile Libero'), data: '2026-12-05', atleta: { anno: 2008, nome: 'Ada Prova', chiave: 'prova-ada-2008' },
-    },
-    uscita: { k: 'prova-ada-2008', t: ms },
-  });
-  const gara = { id: 'g', vasca: 25, luogo: 'Roma', dal: '2026-12-05' };
-  assert.equal(tempiDaRecord({ righe: [riga(4930)], gara, record }).length, 0);
-  assert.equal(tempiDaRecord({ righe: [riga(916000)], gara, record }).length, 1);
-  // E quelli già salvati escono al giro dopo.
-  assert.equal(fuoriAttesa({ id: 'italiano-assoluti-25-F-1500SL', t: 4930, d: '2026-12-05' }, record, '2026-12-12'), true);
-});

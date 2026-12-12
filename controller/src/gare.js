@@ -27,9 +27,6 @@ import {
   migraRicerca, scrittureRicerca, scrittureNoti, chiaveSquadra,
 } from './ricerca.js';
 import { leggiAtletaItalia } from './dati-italia.js';
-import {
-  DOC_RECORD, tempiDaRecord, unisciAttesa, fuoriAttesa,
-} from './record.js';
 
 export const MAX_NUOVE_SEDI = 2;
 const GIORNI_ELENCO = 400;
@@ -63,11 +60,26 @@ const valoreRiga = (r) => `${r.ms ?? r.stato ?? ''}`;
 export function leggiNoti(righe = {}) {
   const noti = new Map();
   for (const [id, testo] of Object.entries(righe)) {
-    const [v, b, dp] = String(testo).split('|');
-    noti.set(id, { v, b: b || null, dp: dp ? Number(dp) : null });
+    // valore | badge | differenza | chiave dell'atleta | letture di un miglioramento sospetto
+    const [v, b, dp, k, s] = String(testo).split('|');
+    noti.set(id, {
+      v, b: b || null, dp: dp ? Number(dp) : null, k: k || null, s: s ? Number(s) : 0,
+    });
   }
   return noti;
 }
+
+/** Il contrario di leggiNoti, per una riga: si ricorda così com'era (per esempio se in questa lettura manca). */
+export const testoNoto = (n) => [n.v, n.b ?? '', n.dp ?? '', n.k ?? '', n.s || ''].join('|').replace(/\|+$/, '');
+
+/**
+ * Un miglioramento troppo grande sul personale (più dell'8%) può essere un tempo sbagliato della fonte, che di
+ * solito lo corregge dopo qualche minuto (per esempio il tempo di un'altra atleta per qualche giro). Prima di
+ * farne un PB, una notifica o un risultato nella scheda si aspetta di vederlo uguale per 3 letture (circa 15
+ * minuti).
+ */
+export const MIGLIORAMENTO_SOSPETTO = 0.92;
+export const LETTURE_CONFERMA = 3;
 
 /**
  * Costruisce i documenti di una sede.
@@ -85,6 +97,10 @@ export function costruisciSede({
   const toccati = new Set();
   const nuove = [];
   const ricorda = {};
+  // Righe già lette con un tempo cambiato: il risultato vecchio va tolto dalla scheda dell'atleta.
+  const cambiate = [];
+  // Righe con un miglioramento sospetto ancora da confermare (la sede si rilegge finché ce ne sono).
+  const sospette = [];
 
   // In ordine di data e turno: il personale "prima" di un tempo esclude quelli venuti dopo.
   const ordinate = [...righe].sort((a, b) => (a.data ?? '').localeCompare(b.data ?? '')
@@ -133,7 +149,10 @@ export function costruisciSede({
 
     const v = valoreRiga(r);
     const noto = noti.get(r.id);
-    const nuova = !noto || noto.v !== v;
+    // (un miglioramento sospetto ancora da confermare si rivaluta a ogni lettura)
+    const nuova = !noto || noto.v !== v || noto.s > 0;
+    let sospetto = 0;
+    if (noto && noto.v !== v && r.atleta.chiave && !noto.s) cambiate.push({ k: r.atleta.chiave, i: `${gara.id}|${r.id}` });
     let sbPrima = null;
     const dataTempo = r.data ?? gara.dal;
     const chiaveVisti = `${r.atleta.chiave}|${r.gara.codice}`;
@@ -163,7 +182,11 @@ export function costruisciSede({
         const stagionali = precedenti.filter((x) => stagione(x.d) === st);
         const sPrima = stagionali.length ? Math.min(...stagionali.map((x) => x.t)) : null;
         sbPrima = sPrima;
-        if (pPrima && r.ms < pPrima) {
+        const letture = noto && noto.v === v ? noto.s + 1 : 1;
+        if (!ricalcola && pPrima && r.ms < pPrima * MIGLIORAMENTO_SOSPETTO && letture < LETTURE_CONFERMA) {
+          sospetto = letture;
+          sospette.push(r.id);
+        } else if (pPrima && r.ms < pPrima) {
           riga.b = 'PB';
           riga.dp = r.ms - pPrima;
         } else if (sPrima && r.ms < sPrima) {
@@ -178,7 +201,7 @@ export function costruisciSede({
           riga.b = 'SB';
         }
       }
-      if (!prima || r.ms < prima.p || prima.st !== st || r.ms < prima.s) {
+      if (!sospetto && (!prima || r.ms < prima.p || prima.st !== st || r.ms < prima.s)) {
         tabella[r.atleta.chiave] = [
           Math.min(r.ms, prima?.p ?? Infinity),
           prima?.st === st ? Math.min(r.ms, prima.s ?? Infinity) : r.ms,
@@ -188,10 +211,13 @@ export function costruisciSede({
       }
     }
     if (r.atleta.chiave && r.ms && !r.gara.staffetta) visti.set(chiaveVisti, [...primaQui, { t: r.ms, d: dataTempo }]);
-    ricorda[r.id] = [v, riga.b ?? '', riga.dp ?? ''].join('|').replace(/\|+$/, '');
+    ricorda[r.id] = [v, riga.b ?? '', riga.dp ?? '', nascosto ? '' : (r.atleta.chiave ?? ''), sospetto || ''].join('|').replace(/\|+$/, '');
     evento.b.get(chiaveBatt).r.push(riga);
     // Ricalcolo dei PB e SB di una gara già letta: si rifà solo il documento della gara.
-    if (!nuova || nascosto || ricalcola) continue;
+    // Miglioramento sospetto: niente notifica né scheda finché non è confermato.
+    if (!nuova || nascosto || ricalcola || sospetto) continue;
+    // Confermato dopo qualche lettura: è un tempo vero, ora entra (se prima non era mai entrato).
+    if (noto && noto.v === v && noto.s && r.atleta.chiave) cambiate.push({ k: r.atleta.chiave, i: `${gara.id}|${r.id}` });
     nuove.push({ riga: r, uscita: riga, sbPrima });
 
     // Scheda dell'atleta: solo i risultati nuovi.
@@ -240,8 +266,61 @@ export function costruisciSede({
     });
   }
   return {
-    documenti, atleti, primatiToccati: toccati, nuove, ricorda,
+    documenti, atleti, primatiToccati: toccati, nuove, ricorda, cambiate, sospette,
   };
+}
+
+/**
+ * Toglie dalle schede degli atleti i risultati di una gara che non valgono più: righe sparite dalla fonte
+ * (un tempo sbagliato poi sostituito) o con il tempo cambiato (il nuovo si aggiunge dopo). Poi ricalcola i
+ * personali e gli stagionali di quelle gare con lo storico pulito. Restituisce quanti risultati ha tolto.
+ */
+export async function togliRisultati({
+  db, rtdb, daTogliere, primati, primatiToccati, vasca, adesso, correnti = new Map(),
+}) {
+  const perAtleta = new Map();
+  for (const { k, i } of daTogliere) {
+    if (!k || eNascosto(k)) continue;
+    if (!perAtleta.has(k)) perAtleta.set(k, new Set());
+    perAtleta.get(k).add(i);
+  }
+  if (!perAtleta.size) return 0;
+  let tolti = 0;
+  const schede = await db.leggiTanti([...perAtleta.keys()].map((k) => `atleti/${k}`));
+  const gareToccate = new Map(); // k -> Set(codice gara)
+  for (const [k, ids] of perAtleta) {
+    const doc = schede.get(`atleti/${k}`);
+    if (!doc?.r?.length) continue;
+    const via = doc.r.filter((x) => ids.has(x.i));
+    if (!via.length) continue;
+    tolti += via.length;
+    gareToccate.set(k, new Set(via.map((x) => x.c)));
+    await db.aggiorna(`atleti/${k}`, { r: doc.r.filter((x) => !ids.has(x.i)), agg: comeData(adesso) });
+  }
+  // Personali e stagionali ricalcolati dallo storico (tutta Italia e scheda già pulita).
+  if (gareToccate.size) {
+    const storia = await storiaAtleti({ db, rtdb, chiavi: [...gareToccate.keys()] });
+    const st = stagione(adesso.slice(0, 10));
+    for (const [k, codici] of gareToccate) {
+      const tempi = storia.get(k);
+      if (!tempi) continue;
+      for (const c of codici) {
+        const sx = (schede.get(`atleti/${k}`)?.sx) === 'F' ? 'F' : 'M';
+        const percorso = percorsoPrimati(vasca, c, sx);
+        if (!primati.has(percorso)) primati.set(percorso, (await db.leggi(percorso))?.atleti ?? {});
+        // (con i tempi di adesso di questa gara, che nella scheda entrano più avanti nello stesso giro)
+        const suoi = [...tempi, ...(correnti.get(k) ?? [])].filter((x) => x.c === c && Number(x.v) === Number(vasca));
+        const p = suoi.length ? Math.min(...suoi.map((x) => x.t)) : null;
+        const stagionali = suoi.filter((x) => stagione(x.d) === st);
+        const sb = stagionali.length ? Math.min(...stagionali.map((x) => x.t)) : null;
+        const tabella = primati.get(percorso);
+        if (p) tabella[k] = [p, sb ?? '', sb ? st : ''].join('|');
+        else delete tabella[k];
+        primatiToccati.add(percorso);
+      }
+    }
+  }
+  return tolti;
 }
 
 /** Riassunto di una categoria per il documento della gara. */
@@ -335,7 +414,6 @@ export function messaggioTempo(atleta, voce, gara, sito) {
   const pb = voce.b === 'PB';
   const titolo = voce.limite ? `${nome} ha preso il limite!` : pb ? `Nuovo personale per ${nome}!` : `${atleta.n} ha nuotato`;
   const pezzi = [`${voce.gara.breve} in ${formatta(voce.t)}`];
-  if (voce.rec) pezzi.push('Tempo da record · in attesa di omologazione');
   if (voce.limite) pezzi.push(voce.limite);
   if (pb && voce.dp) pezzi.push(`−${formatta(-voce.dp).replace(/^0"/, '0"')}`);
   if (voce.pt) pezzi.push(`${voce.pt} punti`);
@@ -512,13 +590,6 @@ export async function aggiornaGare({
   const primatiToccati = new Set();
   const staffette = [];
   const staffetteNuove = [];
-  // Tempi da record (sezione Record): si confrontano con i record in vigore, letti una volta sola per giro.
-  let docRecord;
-  const leggiDocRecord = async () => {
-    if (docRecord === undefined) docRecord = (await db.leggi(DOC_RECORD).catch(() => null)) ?? null;
-    return docRecord;
-  };
-  const attesaNuove = [];
   let scritture = [];
 
   for (const { g, s } of daLeggere) {
@@ -543,7 +614,8 @@ export async function aggiornaGare({
     }
     const firma = impronta(corpo);
     const prima = stato.sedi[s.sede];
-    if (prima?.firma === firma && !ricalcola) continue;
+    // (con miglioramenti sospetti da confermare si rilegge anche se la fonte non è cambiata)
+    if (prima?.firma === firma && !ricalcola && !prima?.sospetti) continue;
 
     let righe;
     try {
@@ -558,14 +630,15 @@ export async function aggiornaGare({
     }
     // Tempi impossibili (più veloci di 0,38 secondi al metro, sotto i record del mondo): durante la gara la
     // fonte a volte mostra un valore provvisorio sbagliato. La riga si salta finché il tempo non è giusto,
-    // così non diventa un personale, un record in attesa o una notifica.
+    // così non diventa un personale o una notifica.
     const lette = righe.length;
+    const saltate = new Set(righe.filter((r) => !tempoPossibile(r)).map((r) => r.id));
     righe = righe.filter(tempoPossibile);
     if (righe.length < lette) log(`Sede ${sedeBreve(s.sede)}: ${lette - righe.length} tempi impossibili saltati.`);
     const noti = prima && !ricalcola ? leggiNoti((await db.leggi(`stato-live/${s.sede}`))?.righe) : new Map();
     // Storico datato degli atleti con un tempo nuovo (per PB e SB giusti anche se la gara si rilegge).
     const conTempoNuovo = righe.filter((r) => r.ms && r.atleta.chiave && !r.gara.staffetta
-      && (!noti.has(r.id) || noti.get(r.id).v !== `${r.ms}`)).map((r) => r.atleta.chiave);
+      && (!noti.has(r.id) || noti.get(r.id).v !== `${r.ms}` || noti.get(r.id).s > 0)).map((r) => r.atleta.chiave);
     const storia = conTempoNuovo.length ? await storiaAtleti({ db, rtdb, chiavi: conTempoNuovo }) : null;
 
     // Personali e stagionali: si leggono le tabelle delle gare coinvolte (una lettura ciascuna).
@@ -576,15 +649,49 @@ export async function aggiornaGare({
       for (const [p, dati] of letti) primati.set(p, dati?.atleti ?? {});
     }
     const {
-      documenti, atleti, primatiToccati: toccati, nuove: righeNuove, ricorda,
+      documenti, atleti, primatiToccati: toccati, nuove: righeNuove, ricorda, cambiate, sospette,
     } = costruisciSede({
       gara: g, sede: s.sede, piscina: s.piscina, righe, primati, noti, storia, ricalcola,
     });
     toccati.forEach((p) => primatiToccati.add(p));
 
+    // Risultati che non valgono più (righe sparite dalla fonte o con il tempo cambiato): via dalle schede, e
+    // personali e stagionali ricalcolati. Così un tempo sbagliato poi corretto non resta come PB.
+    if (prima && !ricalcola) {
+      const attuali = new Set(righe.map((r) => r.id));
+      const mancanti = [...noti].filter(([id]) => !attuali.has(id));
+      // Una riga saltata perché in questo momento ha un tempo impossibile non è sparita: si ricorda com'era.
+      // Lo stesso se le righe lette sono molte meno di prima (la fonte ha risposto a metà): si riguarda al giro dopo.
+      const aMeta = righe.length < noti.size * 0.8;
+      const sparite = [];
+      for (const [id, n] of mancanti) {
+        if (saltate.has(id) || aMeta) ricorda[id] = testoNoto(n);
+        else if (n.k && !n.s) sparite.push({ k: n.k, i: `${g.id}|${id}` });
+      }
+      if (sparite.length || cambiate.length) {
+        // Tempi di adesso di questa gara (senza quelli sospetti), per i personali ricalcolati.
+        const inAttesa = new Set(sospette);
+        const correnti = new Map();
+        for (const r of righe) {
+          if (!r.ms || !r.atleta.chiave || r.gara.staffetta || inAttesa.has(r.id)) continue;
+          if (!correnti.has(r.atleta.chiave)) correnti.set(r.atleta.chiave, []);
+          correnti.get(r.atleta.chiave).push({ c: r.gara.codice, v: Number(g.vasca), t: r.ms, d: r.data ?? g.dal });
+        }
+        try {
+          const tolti = await togliRisultati({
+            db, rtdb, daTogliere: [...sparite, ...cambiate], primati, primatiToccati, vasca: g.vasca, adesso, correnti,
+          });
+          if (tolti) log(`Sede ${sedeBreve(s.sede)}: ${tolti} risultati non più validi tolti dalle schede.`);
+        } catch (e) {
+          log(`Sede ${sedeBreve(s.sede)}: schede non ripulite (${e.message}).`);
+        }
+      }
+    }
+
     // Documenti delle categorie cambiate.
     const riassunto = {
       gara: g.id, piscina: s.piscina, firma, cat: {}, conta: righe.length, letto: adesso,
+      ...(sospette.length ? { sospetti: sospette.length } : {}),
     };
     for (const [id, doc] of documenti) {
       const f = impronta(JSON.stringify(doc));
@@ -621,22 +728,11 @@ export async function aggiornaGare({
       }
     }
     // Avvisi solo per le sedi già lette in passato (niente notifiche per i risultati vecchi).
-    // Tempi da record non ancora nella lista ufficiale: "in attesa di omologazione".
-    const daRecord = new Set();
-    if (righeNuove.some(({ uscita }) => uscita.k && uscita.t)) {
-      const rec = await leggiDocRecord();
-      if (rec?.r?.length) {
-        const trovati = tempiDaRecord({ righe: righeNuove, gara: g, record: rec.r });
-        attesaNuove.push(...trovati);
-        for (const t of trovati) daRecord.add(`${t.k}|${t.c}|${t.t}`);
-      }
-    }
     if (prima && !ricalcola) {
       for (const { riga: r, uscita, sbPrima } of righeNuove) {
         if (!uscita.k || !uscita.t || r.gara.staffetta) continue;
         nuoviTempi.push({
           ...uscita, gara: r.gara, garaId: g.id, garaNome: g.nome, sesso: r.sesso, vasca: g.vasca, data: r.data ?? g.dal, sbPrima,
-          ...(daRecord.has(`${uscita.k}|${r.gara.codice}|${uscita.t}`) ? { rec: true } : {}),
         });
       }
     }
@@ -707,13 +803,7 @@ export async function aggiornaGare({
   // Stato per il prossimo giro.
   if (garaToccata.size || salvaStato) await db.scrivi('meta/live', stato);
 
-  // Tempi da record nuovi: nel documento dei record (in attesa finché non entrano nella lista ufficiale).
-  if (attesaNuove.length && docRecord) {
-    const attesa = unisciAttesa(docRecord.attesa ?? [], attesaNuove)
-      .filter((a) => !eNascosto(a.k) && !fuoriAttesa(a, docRecord.r ?? [], oggi));
-    await db.aggiorna(DOC_RECORD, { attesa, aggiornato: comeData(adesso) }).catch((e) => log(`Tempi da record non salvati: ${e.message}`));
-    log(`Tempi da record in attesa: ${attesa.length} (${attesaNuove.length} trovati in questo giro).`);
-  }
+
 
   // Notifiche a chi segue gli atleti con tempi nuovi.
   let conteggi = { push: 0, errori: 0, utenti: 0 };

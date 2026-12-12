@@ -124,7 +124,7 @@ const limiti = [{
 
 /** Riferimenti inventati del nuovo Indice Cloro per l'anteprima: bonus età che cala fino ai 19 anni, nessun'altra correzione. */
 // Record di esempio (nomi inventati): un record italiano di un atleta di Cloro (con l'etichetta sulla sua scheda),
-// un tempo da record in attesa in una gara, record stranieri senza scheda, un atleta nascosto e una staffetta.
+// record stranieri senza scheda, un atleta nascosto e una staffetta.
 function recordDemo() {
   const oggiIso = new Date().toISOString().slice(0, 10);
   const fa5 = new Date(Date.now() - 20 * 86_400_000).toISOString().slice(0, 10);
@@ -141,9 +141,7 @@ function recordDemo() {
       r({ tipo: 'europeo', cat: 'assoluti', v: 50, sx: 'M', c: '200MI', t: 114060, d: '2024-08-02', l: 'Parigi', n: 'Luc Esempio', naz: 'FRA' }),
       r({ tipo: 'italiano', cat: 'ragazzi', v: 50, sx: 'M', c: '100DO', t: 55120, d: '2025-03-28', l: 'Riccione', n: 'Mario Prova', s: 'Nuoto Club' }),
     ],
-    attesa: [
-      { id: 'italiano-assoluti-25-F-1500SL', tipo: 'italiano', cat: 'assoluti', v: 25, sx: 'F', c: '1500SL', t: 974900, d: '2026-10-31', l: 'Roma', n: 'Alice Ferrara', k: 'ferrara-alice-2005', g: 'l20261031-campionato-regionale-assoluto-v-c-2026-8c6401' },
-    ],
+    attesa: [],
   };
 }
 
@@ -286,6 +284,10 @@ export function creaBackendDemo() {
         ...elenco,
         { id: 'n900001', nome: 'Trofeo d\'inverno', luogo: 'Bologna (BO)', dal: tra(6), al: tra(7), vasca: 50, fonte: 'italia' },
         { id: 'n900002', nome: 'Meeting di Natale', luogo: 'Latina (LT)', dal: tra(20), al: tra(20), vasca: 25, fonte: 'italia' },
+        // Gara finita da tempo senza classifiche pubblicate (per esempio una manifestazione promozionale).
+        {
+          id: 'n900003', nome: 'Giornata promozionale', luogo: 'Frosinone (FR)', dal: tra(-20), al: tra(-20), vasca: 25, fonte: 'italia', senza: true,
+        },
       ];
     },
     async leggiGara(id) {

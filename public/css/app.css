@@ -473,11 +473,10 @@ p { margin: 0; }
 .badge-limite.colore-viola { --colore-et: var(--et-viola); }
 .badge-limite.colore-rosa { --colore-et: var(--et-rosa); }
 .badge-limite.colore-blu { --colore-et: var(--et-blu); }
-/* Record: pieno (record della lista ufficiale) o tratteggiato (tempo da record in attesa di omologazione). */
+/* Record: solo quelli delle liste ufficiali. */
 .badge-record { background: var(--oro); color: var(--su-oro); }
-/* Il nome intero ("Tempo da record · in attesa di omologazione") va a capo nella scheda del tempo. */
+/* Il nome intero ("Record italiano Ragazzi"…) va a capo nella scheda del tempo. */
 .badge-record { white-space: normal; min-width: 0; }
-.badge-record.badge-attesa { background: transparent; color: var(--oro); border: 1px dashed var(--oro); }
 .elenco-record { margin-bottom: 14px; }
 .riga-record { display: grid; grid-template-columns: 62px 1fr auto; gap: 10px; align-items: center; padding: 10px 12px; }
 .riga-record .gara-record { font-weight: 800; font-size: 13px; }
@@ -486,8 +485,6 @@ p { margin: 0; }
 .riga-record .chi-record small { color: var(--tenue); font-size: 12px; }
 .riga-record .chi-record a { color: inherit; text-decoration: none; }
 .riga-record .tempo-record { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-variant-numeric: tabular-nums; }
-.riga-record-attesa { border: 1px dashed var(--oro); border-radius: 12px; }
-.testo-attesa { display: flex; gap: 6px; align-items: center; margin-top: 3px; opacity: 1 !important; }
 .scelta-colore { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; }
 .scelta-colore label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .etichette-personale { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }

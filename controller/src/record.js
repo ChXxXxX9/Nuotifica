@@ -4,7 +4,8 @@
 //  - solo i record in vigore; niente Esordienti; nessuna classifica di chi ha più record;
 //  - atleti stranieri solo nella lista (nessuna scheda); nascosti come "Atleta nascosto";
 //  - etichetta su una scheda solo con lo stesso tempo, gara, vasca e data, e lo stesso nome;
-//  - un tempo da record trovato in una gara è "in attesa di omologazione" finché non entra nella lista.
+//  - i record si prendono solo dalle liste ufficiali (decisione di Christian del 12/12: nessun "tempo da
+//    record" ricavato dalle gare di Cloro, nemmeno in attesa di omologazione).
 // Gli indirizzi delle liste non stanno nel codice: arrivano dal secret FONTI_RECORD ("indice": una pagina
 // con il menu delle liste). Nei log solo numeri.
 import {
@@ -12,14 +13,13 @@ import {
 } from './tempi.js';
 import { chiaviRicerca, leggiAtletaItalia } from './dati-italia.js';
 import { tokensAttivi } from './invio.js';
-import { categoria as categoriaDi, stagioneDi, REGOLE_BASE } from './categorie.js';
 import { comeData } from './firestore.js';
 
 export const DOC_RECORD = 'record/attuali';
 export const NOME_NASCOSTO = 'Atleta nascosto';
 /** Ogni quanto si rileggono le liste (le liste ufficiali cambiano di rado; i tempi nuovi arrivano dalle gare). */
 export const ORE_LETTURA = 6;
-/** Un tempo da record che dopo tanti giorni non è entrato nella lista non è stato omologato: si toglie. */
+/** "NUOVO" solo per i record di poco prima (entrati nella lista entro 60 giorni dalla gara). */
 export const GIORNI_ATTESA = 60;
 
 export const TIPI = ['mondiale', 'europeo', 'italiano'];
@@ -207,7 +207,7 @@ export const nomeConfronto = (n = '') => String(n).normalize('NFD').replace(/[̀
 
 /**
  * Nuovo elenco dei record in vigore, dalle liste lette. Ricorda quando ogni record è comparso la prima volta
- * (per "NUOVO" per 5 giorni) e toglie i tempi in attesa che sono entrati nella lista o sono scaduti.
+ * (per "NUOVO" per 5 giorni).
  * `nascosti`: nomi (forma di nomeConfronto) degli atleti nascosti, che compaiono come "Atleta nascosto".
  */
 export function aggiornaElenco({ prima, letti, oggi, nascosti = new Set() }) {
@@ -245,84 +245,11 @@ export function aggiornaElenco({ prima, letti, oggi, nascosti = new Set() }) {
       visto,
     });
   }
-  const attesa = (prima?.attesa ?? []).filter((a) => !fuoriAttesa(a, r, oggi));
-  return { r, attesa, nuovi: primaLettura ? [] : r.filter((x) => x.visto === oggi && !vecchi.has(chiave(x)) && recente(x)) };
+  return { r, nuovi: primaLettura ? [] : r.filter((x) => x.visto === oggi && !vecchi.has(chiave(x)) && recente(x)) };
 }
 
 /** "NUOVO" (e notifica) solo per un record di poco prima: entrato nella lista entro 60 giorni dalla gara. */
 export const recente = (x) => Boolean(x.visto) && x.d >= piuGiorni(x.visto, -GIORNI_ATTESA);
-
-/** Un tempo in attesa esce quando entra nella lista (o un record uguale o migliore, più recente), o scade. */
-export function fuoriAttesa(a, record, oggi) {
-  const entrato = record.some((x) => x.id === a.id && (x.t < a.t || (x.t === a.t && x.d >= a.d)));
-  // Un tempo troppo più veloce del record non è un record: è un errore nei dati della gara.
-  const impossibile = record.some((x) => x.id === a.id && !plausibile(a.t, x.t));
-  return entrato || impossibile || a.d < piuGiorni(oggi, -GIORNI_ATTESA);
-}
-
-/**
- * Un tempo che batte un record di più del 4% non è credibile (i record migliorano di pochi decimi): di solito
- * è un tempo sbagliato nei dati della gara (un passaggio, un tempo scritto male). Non diventa "in attesa".
- */
-export const MARGINE_RECORD = 0.96;
-export const plausibile = (t, record) => Number(t) >= Number(record) * MARGINE_RECORD;
-
-/** Il record in vigore per un tempo nuotato in gara (per i tempi in attesa), per categoria dell'atleta. */
-export function categorieRecord(anno, sesso, data, regole = REGOLE_BASE) {
-  const cat = categoriaDi(anno, sesso, stagioneDi(data), regole);
-  const elenco = ['assoluti'];
-  if (/^ragazz/i.test(cat ?? '')) {
-    elenco.push('ragazzi');
-    // Ragazzi maschi di 14 anni (R14): hanno anche la loro lista.
-    if (sesso === 'M' && Number(stagioneDi(data)) + 1 - Number(anno) === 14) elenco.push('ragazzi-14');
-  } else if (/^junior/i.test(cat ?? '')) elenco.push('juniores');
-  else if (/^cadett/i.test(cat ?? '')) elenco.push('cadetti');
-  else if (/^esordient/i.test(cat ?? '')) return [];
-  return elenco;
-}
-
-/**
- * Tempi da record nelle righe nuove di una gara: per ogni riga (individuale, con atleta non nascosto) i record
- * in vigore che quel tempo batte (o eguaglia). Restituisce le voci "in attesa di omologazione".
- */
-export function tempiDaRecord({ righe, gara, record, regole = REGOLE_BASE }) {
-  const perId = new Map((record ?? []).map((r) => [r.id, r]));
-  const trovati = [];
-  for (const { riga: x, uscita } of righe) {
-    if (!x.ms || x.gara.staffetta || !uscita.k) continue;
-    const data = x.data ?? gara.dal;
-    const cats = categorieRecord(x.atleta.anno, x.sesso, data, regole);
-    for (const tipo of TIPI) {
-      for (const cat of tipo === 'italiano' ? cats : ['assoluti']) {
-        if (!cats.length) continue;
-        const id = idRecord({ tipo, cat, v: Number(gara.vasca), sx: x.sesso, c: x.gara.codice });
-        const rec = perId.get(id);
-        if (!rec || x.ms > rec.t || (rec.d >= data && x.ms === rec.t) || !plausibile(x.ms, rec.t)) continue;
-        trovati.push({
-          id, tipo, cat, v: Number(gara.vasca), sx: x.sesso, c: x.gara.codice, t: x.ms, d: data,
-          l: gara.luogo ?? '', n: x.atleta.nome, k: uscita.k, g: gara.id,
-        });
-      }
-    }
-  }
-  return trovati;
-}
-
-/** Unisce i tempi in attesa nuovi a quelli che c'erano (per ogni record il più veloce, poi il primo). */
-export function unisciAttesa(prima = [], nuovi = []) {
-  const per = new Map();
-  for (const a of [...prima, ...nuovi]) {
-    const chiave = `${a.id}|${a.k}|${a.t}|${a.d}`;
-    if (!per.has(chiave)) per.set(chiave, a);
-  }
-  // Per ogni record si tiene solo il tempo più veloce (a parità, il primo nuotato).
-  const migliori = new Map();
-  for (const a of per.values()) {
-    const m = migliori.get(a.id);
-    if (!m || a.t < m.t || (a.t === m.t && a.d < m.d)) migliori.set(a.id, a);
-  }
-  return [...migliori.values()];
-}
 
 export const documentoRecord = ({ r, attesa, adesso, letto }) => ({
   r, attesa, aggiornato: comeData(adesso), ...(letto ? { letto } : {}),
@@ -428,7 +355,7 @@ export async function giroRecord({
   }
   const oggi = adesso.slice(0, 10);
   const nascosti = new Set(nomiNascosti.map(nomeConfronto));
-  const { r, attesa, nuovi } = aggiornaElenco({ prima, letti, oggi, nascosti });
+  const { r, nuovi } = aggiornaElenco({ prima, letti, oggi, nascosti });
 
   // Abbinamenti sicuri agli atleti di Cloro (pochi per giro; quelli già provati non si riprovano).
   let abbinati = 0;
@@ -452,10 +379,9 @@ export async function giroRecord({
     }
   }
   for (const x of r) if (x.k && eNascosto(x.k)) delete x.k;
-  const attesaOk = attesa.filter((a) => !eNascosto(a.k));
 
   await db.scrivi(DOC_RECORD, documentoRecord({
-    r, attesa: attesaOk, adesso, letto: adesso,
+    r, attesa: [], adesso, letto: adesso,
   }));
 
   // Record nuovi nella lista: notifica solo a chi segue l'atleta (se è un atleta di Cloro).
@@ -475,7 +401,7 @@ export async function giroRecord({
     }
   }
   const esito = {
-    liste: liste.length, nonLette, record: r.length, nuovi: nuovi.length, attesa: attesaOk.length, abbinati, provati, push,
+    liste: liste.length, nonLette, record: r.length, nuovi: nuovi.length, abbinati, provati, push,
   };
   log(`Record: ${JSON.stringify(esito)}`);
   return esito;

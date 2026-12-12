@@ -246,7 +246,7 @@ test('giro delle gare: primo giro senza notifiche, poi notifica a chi segue l\'a
   // Terzo giro: il tempo dell'atleta migliora, e prima di questa gara aveva un tempo più lento (in un'altra gara).
   // I PB si decidono con i tempi di PRIMA della gara (una correzione dello stesso tempo non è un personale).
   db.docs.get(`atleti/${scelta.atleta.chiave}`).r.push({
-    i: 'altra|1', g: 'altra', c: '100DO', v: 25, t: scelta.ms + 2000, d: '2026-10-11',
+    i: 'altra|1', g: 'altra', c: '100DO', v: 25, t: 51000, d: '2026-10-11',
   });
   const nuovo = JSON.parse(assoluti);
   for (const gareCat of Object.values(nuovo.results)) {
@@ -294,6 +294,55 @@ test('giro delle gare: primo giro senza notifiche, poi notifica a chi segue l\'a
   const { gareInCorsoNote } = await import('../src/gare.js');
   assert.equal(gareInCorsoNote(db.docs.get('meta/live'), '2027-02-15').length, 0);
   assert.ok(gareInCorsoNote(db.docs.get('meta/live'), '2026-11-01').length >= 1);
+
+  // Un tempo sbagliato poi corretto dalla fonte non resta come PB. Qui la fonte sostituisce la riga (id nuovo)
+  // con un tempo più lento: il risultato vecchio esce dalla scheda e il personale torna quello di prima.
+  const k = scelta.atleta.chiave;
+  const tempiScheda = () => db.docs.get(`atleti/${k}`).r.filter((x) => x.c === '100DO').map((x) => x.t).sort();
+  const cambia = (fn) => {
+    for (const gareCat of Object.values(nuovo.results)) {
+      for (const batt of Object.values(gareCat)) {
+        for (const atleti of Object.values(batt)) for (const a of atleti) fn(a);
+      }
+    }
+    assoluti = JSON.stringify(nuovo);
+  };
+  const giro = () => aggiornaGare({ db, fonti, scarica, invio, sito: 'https://x.app', adesso, log: () => {} });
+  const primato = () => db.docs.get('primati/25-100DO-M').atleti[k].split('|').map(Number);
+  assert.deepEqual(tempiScheda(), [49_900, 51_000]);
+  assert.equal(primato()[0], 49_900);
+  cambia((a) => { if (a.id === scelta.id) { a.id = `${scelta.id}b`; a.time = '55.00'; } });
+  await giro();
+  assert.deepEqual(tempiScheda(), [51_000, 55_000]);
+  assert.ok(!db.docs.get(`atleti/${k}`).r.some((x) => x.i === `${idGara}|${scelta.id}`));
+  assert.equal(primato()[0], 51_000);
+
+  // Un miglioramento enorme (più dell'8%) aspetta 3 letture uguali prima di diventare PB, scheda e notifica,
+  // e la sede si rilegge anche se la fonte non cambia più.
+  const avvisiPrima = inviati.length;
+  cambia((a) => { if (a.id === `${scelta.id}b`) a.time = '45.00'; });
+  await giro();
+  assert.equal(inviati.length, avvisiPrima);
+  assert.deepEqual(tempiScheda(), [51_000]);
+  assert.equal(primato()[0], 51_000);
+  assert.equal(db.docs.get('meta/live').sedi[sedeAss].sospetti, 1);
+  await giro();
+  assert.equal(inviati.length, avvisiPrima);
+  const conferma = await giro();
+  assert.equal(conferma.nuoviTempi, 1);
+  assert.match(inviati.at(-1).titolo, /Nuovo personale/);
+  assert.deepEqual(tempiScheda(), [45_000, 51_000]);
+  assert.equal(primato()[0], 45_000);
+  assert.equal(db.docs.get('meta/live').sedi[sedeAss].sospetti, undefined);
+
+  // Un tempo impossibile per qualche minuto (la riga si salta) non toglie il risultato dalla scheda.
+  cambia((a) => { if (a.id === `${scelta.id}b`) a.time = '20.00'; });
+  await giro();
+  assert.deepEqual(tempiScheda(), [45_000, 51_000]);
+  cambia((a) => { if (a.id === `${scelta.id}b`) a.time = '45.00'; });
+  const tornato = await giro();
+  assert.equal(tornato.nuoviTempi, 0);
+  assert.deepEqual(tempiScheda(), [45_000, 51_000]);
 });
 
 test('gare di tutta Italia: calendario, dettaglio e classifica', async () => {
@@ -340,7 +389,8 @@ test('gare di tutta Italia: un giro salva la gara e le schede (gara del Lazio)',
   const esito = await aggiornaNazionali({
     db, fonti: { naz: 'N?x=1' }, scarica, adesso: '2026-11-16T10:00:00Z', log: () => {},
   });
-  assert.equal(esito.lette, 1);
+  // Due gare finite per giro (anche senza la scritta "Risultati" nel calendario), dalle più recenti.
+  assert.equal(esito.lette, 2);
   assert.ok(chiamate.every((c) => c.opz.metodo === 'POST' && c.opz.modulo['solr[settore]'] === 'NUO'));
   const elenco = db.docs.get('meta/gare-italia').gare;
   assert.ok(elenco.length >= 10);
@@ -356,9 +406,30 @@ test('gare di tutta Italia: un giro salva la gara e le schede (gara del Lazio)',
   const due = await aggiornaNazionali({
     db, fonti: { naz: 'N?x=1' }, scarica, adesso: '2026-11-16T10:05:00Z', log: () => {},
   });
-  assert.ok(due.lette <= 1);
-  assert.ok(chiamate.length - prima < 40);
+  assert.ok(due.lette <= 2);
+  assert.ok(chiamate.length - prima < 80);
+  // Gara finita da più di 14 giorni senza classifiche: "nessun risultato pubblicato", non più "in arrivo".
+  const vuoto = JSON.stringify({ content: '<span class="lbl">Comitato</span><span class="vle">Comitato Regionale Lazio</span>' });
+  const scaricaVuota = async (url, opz) => (url.includes('view=risultati') ? vuoto : scarica(url, opz));
+  const stato = db.docs.get('meta/italia');
+  const altra = Object.values(stato.gare).find((g) => !stato.fatte[g.id] && g.al < '2026-12-01');
+  if (altra) {
+    stato.prove = {};
+    for (const g of Object.values(stato.gare)) if (g.id !== altra.id && !stato.fatte[g.id]) stato.fatte[g.id] = 'x';
+    db.docs.set('meta/italia', stato);
+    await aggiornaNazionali({
+      db, fonti: { naz: 'N?x=1' }, scarica: scaricaVuota, adesso: `${piuGiorniTest(altra.al, 20)}T10:00:00Z`, log: () => {},
+    });
+    assert.match(String(db.docs.get('meta/italia').fatte[altra.id]), /^vuota/);
+    assert.equal(db.docs.get('meta/gare-italia').gare.find((g) => g.id === altra.id).senza, true);
+  }
 });
+
+function piuGiorniTest(iso, n) {
+  const d = new Date(`${iso}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
 
 test('concentramenti: nell\'elenco una voce per sede (nome della piscina) solo se sono più di una', async () => {
   const { concentramenti } = await import('../src/gare.js');

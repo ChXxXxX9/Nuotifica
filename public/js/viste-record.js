@@ -1,5 +1,5 @@
 // Sezione Record: record mondiali, europei e italiani (assoluti e di categoria) in vigore, dalle liste
-// ufficiali, più i tempi da record trovati nelle gare e non ancora nella lista ("in attesa di omologazione").
+// ufficiali (solo da lì: nessun "tempo da record" ricavato dalle gare di Cloro, decisione di Christian del 12/12).
 // Regole della Legale (Parte E2): solo i dati della lista; atleti stranieri senza scheda; nascosti come
 // "Atleta nascosto"; niente Esordienti; nessuna classifica di chi ha più record; nessuna fonte né logo.
 import {
@@ -9,7 +9,7 @@ import {
   tempo, nomeGara, ordineGara, oggi, piuGiorni,
 } from './formato.js';
 import {
-  leggiRecord, impostaRecord, nomeRecord, SIGLA_RECORD, TESTO_ATTESA,
+  leggiRecord, impostaRecord, nomeRecord,
 } from './etichette-limiti.js';
 
 /** Quanti giorni un record nuovo ha la scritta "NUOVO" (Appendice 7). */
@@ -34,20 +34,19 @@ export const recordNuovi = (doc) => (doc?.r ?? []).filter((r) => eNuovo(r)).leng
 /** Nome da mostrare: "Atleta nascosto" per chi ha chiesto di togliere la scheda. */
 const nascosto = (r) => r.nascosto || (r.k && eNascosto(r.k));
 
-function rigaRecord(r, { attesa = false } = {}) {
+function rigaRecord(r) {
   const nome = nascosto(r) ? 'Atleta nascosto' : r.n;
   // Solo gli atleti di Cloro (abbinamento sicuro, deciso dal controllore) hanno il link alla scheda.
   const link = !nascosto(r) && r.k && !r.st;
   const dettaglio = [nascosto(r) ? '' : (r.naz || r.s || ''), giorno(r.d), r.l].filter(Boolean).join(' · ');
   return `
-    <li class="riga-record${attesa ? ' riga-record-attesa' : ''}">
+    <li class="riga-record">
       <span class="gara-record">${esc(nomeGara(r.c, { breve: true }))}</span>
       <span class="chi-record">
         ${link ? `<a href="#/atleta/${encodeURIComponent(r.k)}"><b>${esc(nome)}</b></a>` : `<b>${esc(nome)}</b>`}
         <small>${esc(dettaglio)}</small>
-        ${attesa ? `<small class="testo-attesa"><span class="badge badge-record badge-attesa">${esc(SIGLA_RECORD[r.tipo])}</span> ${esc(TESTO_ATTESA)}</small>` : ''}
       </span>
-      <span class="tempo-record"><b>${esc(tempo(r.t))}</b>${!attesa && eNuovo(r) ? '<span class="mov mov-nuovo">NUOVO</span>' : ''}</span>
+      <span class="tempo-record"><b>${esc(tempo(r.t))}</b>${eNuovo(r) ? '<span class="mov mov-nuovo">NUOVO</span>' : ''}</span>
     </li>`;
 }
 
@@ -74,11 +73,6 @@ export async function vistaRecord() {
     const elenco = (doc?.r ?? []).filter(filtra).sort(ordina);
     const individuali = elenco.filter((r) => !r.st);
     const staffette = elenco.filter((r) => r.st);
-    const recordDi = new Map((doc?.r ?? []).map((r) => [r.id, r.t]));
-    const attesa = (doc?.attesa ?? []).filter(filtra).filter((a) => !nascosto(a))
-      // (un tempo troppo più veloce del record è un errore nei dati: non si mostra)
-      .filter((a) => !recordDi.has(a.id) || Number(a.t) >= Number(recordDi.get(a.id)) * 0.96)
-      .sort(ordina);
     const categorie = CATEGORIE.filter(([id]) => scelta.sx === 'M' || id !== 'ragazzi-14');
     disegna(`
       ${barraTop({ indietro: true })}
@@ -101,7 +95,6 @@ export async function vistaRecord() {
           </div>
         </div>
         <h2 class="titolo-risultati">${esc(nomeRecord({ tipo: scelta.tipo, cat }))} · vasca ${scelta.v} m · ${scelta.sx === 'M' ? 'maschi' : 'femmine'}</h2>
-        ${attesa.length ? `<ul class="elenco elenco-record">${attesa.map((a) => rigaRecord(a, { attesa: true })).join('')}</ul>` : ''}
         ${individuali.length ? `<ul class="elenco elenco-record">${individuali.map((r) => rigaRecord(r)).join('')}</ul>`
     : `<div class="vuoto"><strong>Nessun record</strong>${!doc?.r?.length ? 'Le liste dei record arrivano a breve: torna tra un po\'.'
       : scelta.tipo !== 'italiano' && scelta.v === 25 ? 'I record mondiali ed europei in vasca da 25 m arrivano a breve.'

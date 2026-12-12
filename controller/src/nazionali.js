@@ -123,8 +123,14 @@ const PAUSA = 250;
 const pausa = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const ORE_CALENDARIO = 6;
 const GIORNI_INDIETRO = 21;
+// Gare finite non ancora lette: si riprovano fino a 60 giorni dopo, ogni 6 ore, anche se il calendario non dice
+// "Risultati" (non è affidabile: molte gare hanno le classifiche senza quella scritta).
+const GIORNI_RECUPERO = 60;
+const ORE_RIPROVA = 6;
+// Senza classifiche dopo 14 giorni: "nessun risultato pubblicato" (niente più "in arrivo" per sempre).
+const GIORNI_SENZA = 14;
 const GIORNI_AVANTI = 45;
-const MAX_GARE_PER_GIRO = 1;
+const MAX_GARE_PER_GIRO = 2;
 
 /** Un giro sulle gare di tutta Italia: calendario ogni tanto, una gara finita per volta. */
 export async function aggiornaNazionali({
@@ -174,34 +180,47 @@ export async function aggiornaNazionali({
 
   // Le gare del Lazio già seguite in diretta non si ripetono.
   const diretta = (await db.leggi('meta/gare-diretta'))?.gare ?? [];
-  // (anche le gare nazionali seguite con il cronometraggio in diretta, che hanno lo stesso id).
-  const doppia = (g) => diretta.some((d) => d.id === g.id || (d.dal === g.dal && somiglianza(d.nome, g.nome) >= 0.6));
+  // (anche le gare nazionali seguite con il cronometraggio in diretta, che hanno lo stesso id). Stesso giorno e
+  // nome quasi uguale: con 0,6 bastavano "Trofeo Città di …" per scambiare due gare diverse.
+  const doppia = (g) => diretta.some((d) => d.id === g.id || (d.dal === g.dal && somiglianza(d.nome, g.nome) >= 0.8));
 
-  // 2. Una gara finita (con i risultati) non ancora letta, dalla più vecchia.
+  // 2. Gare finite non ancora lette (dalle più recenti), anche senza la scritta "Risultati" nel calendario:
+  // si prova a leggerle, e se le classifiche non ci sono ancora si riprova dopo qualche ora.
+  stato.prove ??= {};
+  const ora = Date.parse(adesso);
   const daFare = Object.values(stato.gare)
-    .filter((g) => g.risultati && !stato.fatte[g.id] && g.al >= piuGiorni(oggi, -GIORNI_INDIETRO) && !doppia(g))
-    .sort((a, b) => a.al.localeCompare(b.al))
+    .filter((g) => g.al < oggi && g.al >= piuGiorni(oggi, -GIORNI_RECUPERO) && !doppia(g)
+      && (!stato.fatte[g.id] || String(stato.fatte[g.id]).startsWith('errore'))
+      && (!stato.prove[g.id] || ora - Date.parse(stato.prove[g.id]) > ORE_RIPROVA * 3_600_000))
+    .sort((a, b) => Number(Boolean(b.risultati)) - Number(Boolean(a.risultati)) || b.al.localeCompare(a.al))
     .slice(0, MAX_GARE_PER_GIRO);
   const esito = { lette: 0, atleti: 0, staffette: [] };
   for (const g of daFare) {
     if (!puoScrivere()) break;
+    stato.prove[g.id] = adesso;
+    scritte = true;
     try {
       const { atleti: n, staffette } = await leggiGaraNazionale({ db, g, chiedi, adesso, log });
       esito.lette++;
       esito.atleti += n;
       esito.staffette.push(...staffette);
       stato.fatte[g.id] = adesso;
-      scritte = true;
+      delete stato.prove[g.id];
     } catch (e) {
-      log(`Gara ${g.id} non letta: ${e.message}`);
-      stato.fatte[g.id] = `errore ${adesso}`;
-      scritte = true;
+      if (e.senzaClassifiche) {
+        // Classifiche non ancora pubblicate: si riprova; dopo 14 giorni la gara è "senza risultati".
+        if (g.al < piuGiorni(oggi, -GIORNI_SENZA)) stato.fatte[g.id] = `vuota ${adesso}`;
+      } else {
+        log(`Gara ${g.id} non letta: ${e.message}`);
+        stato.fatte[g.id] = `errore ${adesso}`;
+      }
     }
   }
 
   // 3. Elenco per l'app (senza i doppioni delle gare in diretta).
   if (scritte) {
     for (const id of Object.keys(stato.fatte)) if (!stato.gare[id]) delete stato.fatte[id];
+    for (const id of Object.keys(stato.prove)) if (!stato.gare[id] || stato.fatte[id]) delete stato.prove[id];
     const elenco = Object.values(stato.gare)
       .filter((g) => !doppia(g))
       .map((g) => ({
@@ -213,7 +232,8 @@ export async function aggiornaNazionali({
         vasca: g.vasca,
         fonte: 'italia',
         ...(g.regione ? { regione: g.regione } : {}),
-        ...(stato.fatte[g.id] && !String(stato.fatte[g.id]).startsWith('errore') ? { conta: g.conta ?? 0 } : {}),
+        ...(stato.fatte[g.id] && !/^(errore|vuota)/.test(String(stato.fatte[g.id])) ? { conta: g.conta ?? 0 } : {}),
+        ...(String(stato.fatte[g.id] ?? '').startsWith('vuota') ? { senza: true } : {}),
       }))
       .sort((a, b) => b.dal.localeCompare(a.dal) || a.nome.localeCompare(b.nome));
     await db.scrivi('meta/gare-italia', { gare: elenco, aggiornato: comeData(adesso) });
@@ -227,6 +247,11 @@ async function leggiGaraNazionale({
   db, g, chiedi, adesso, log,
 }) {
   const evento = leggiEvento(await chiedi('risultati', { solr: { 'solr[id_evento]': g.fid } }));
+  if (!evento.classifiche.length) {
+    const e = new Error('classifiche non ancora pubblicate');
+    e.senzaClassifiche = true;
+    throw e;
+  }
   const vasca = evento.vasca ?? g.vasca ?? 25;
   const staffette = [];
   const lazio = /lazio/i.test(evento.comitato);

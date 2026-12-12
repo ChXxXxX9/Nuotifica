@@ -8,7 +8,7 @@ import { codici, valePerLimite } from './formato.js';
 
 let conEtichetta = [];
 // Record (sezione Record): tempo → etichette, solo con un abbinamento sicuro (stesso atleta, tempo, gara, vasca e
-// data, deciso dal controllore). I tempi da record non ancora nella lista ufficiale sono "in attesa".
+// data, deciso dal controllore). Solo i record delle liste ufficiali: nessun "tempo da record" dalle gare.
 let perTempo = new Map();
 
 export const SIGLA_RECORD = { mondiale: 'WR', europeo: 'ER', italiano: 'RI' };
@@ -21,7 +21,6 @@ export function nomeRecord(r) {
   if (r.tipo === 'europeo') return 'Record europeo';
   return NOMI_CAT_RECORD[r.cat] ? `Record italiano ${NOMI_CAT_RECORD[r.cat]}` : 'Record italiano';
 }
-export const TESTO_ATTESA = 'Tempo da record · in attesa di omologazione';
 const ORDINE_RECORD = (r) => ['mondiale', 'europeo', 'italiano'].indexOf(r.tipo) * 10 + (r.cat === 'assoluti' ? 0 : 1);
 const chiaveTempo = (k, c, v, t, d) => `${k}|${c}|${Number(v)}|${Number(t)}|${d}`;
 
@@ -37,12 +36,6 @@ export function impostaRecord(doc) {
   const ordinati = (elenco) => [...(elenco ?? [])].sort((a, b) => ORDINE_RECORD(a) - ORDINE_RECORD(b));
   for (const r of ordinati(doc?.r)) {
     if (!r.nascosto && !r.st) aggiungi(r, { corta: SIGLA_RECORD[r.tipo], lunga: nomeRecord(r), record: true, o: ORDINE_RECORD(r) });
-  }
-  // Un tempo troppo più veloce del record (più del 4%) è un errore nei dati della gara: niente etichetta.
-  const recordDi = new Map((doc?.r ?? []).map((r) => [r.id, r.t]));
-  for (const a of ordinati(doc?.attesa)) {
-    if (recordDi.has(a.id) && Number(a.t) < Number(recordDi.get(a.id)) * 0.96) continue;
-    aggiungi(a, { corta: SIGLA_RECORD[a.tipo], lunga: TESTO_ATTESA, record: true, attesa: true, o: ORDINE_RECORD(a) });
   }
 }
 
@@ -72,11 +65,8 @@ export function etichetteRecord({
 }) {
   if (!k || !c || !(t > 0) || !d || !perTempo.size) return [];
   const elenco = perTempo.get(chiaveTempo(k, c, v, t, d)) ?? [];
-  // Un tempo già entrato nella lista non è più "in attesa".
-  const ufficiali = new Set(elenco.filter((e) => !e.attesa).map((e) => e.corta));
   const viste = new Set();
   return elenco.filter((e) => {
-    if (e.attesa && ufficiali.has(e.corta)) return false;
     const chiave = `${e.lunga}|${e.corta}`;
     if (viste.has(chiave)) return false;
     viste.add(chiave);
@@ -125,7 +115,7 @@ function soloLimiti({
 
 /** HTML di un'etichetta: corta negli elenchi (come PB), intera dentro la scheda del tempo (come PERSONALE). */
 export const htmlEtichetta = (e, { lunga = false } = {}) => {
-  const classe = e.record ? `badge badge-record${e.attesa ? ' badge-attesa' : ''}` : `badge badge-limite colore-${esc(colore(e.colore))}`;
+  const classe = e.record ? 'badge badge-record' : `badge badge-limite colore-${esc(colore(e.colore))}`;
   return `<span class="${classe}"${lunga ? '' : ` title="${esc(e.lunga ?? '')}"`}>${esc(lunga ? (e.lunga ?? e.corta) : e.corta)}</span>`;
 };
 /** Negli elenchi una sigla una volta sola (es. "RI" assoluto e di categoria); dentro la scheda tutti i nomi. */
