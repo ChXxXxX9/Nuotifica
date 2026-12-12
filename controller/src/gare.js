@@ -271,18 +271,54 @@ export function costruisciSede({
 }
 
 /**
+ * Righe ripubblicate dalla fonte con un id nuovo: stesso atleta e stesso valore di una riga nota che non c'è
+ * più. La riga nuova prende il posto di quella vecchia in `noti` (stesso badge, niente notifica) e si
+ * restituisce il cambio di id per le schede: [{ k, da, a }].
+ */
+export function rinominaRighe({ gara, righe, noti }) {
+  if (!noti.size) return [];
+  const attuali = new Set(righe.map((r) => r.id));
+  const libere = new Map(); // "chiave|valore" -> id vecchi
+  for (const [id, n] of noti) {
+    if (attuali.has(id) || !n.k || n.s) continue;
+    const chiave = `${n.k}|${n.v}`;
+    if (!libere.has(chiave)) libere.set(chiave, []);
+    libere.get(chiave).push(id);
+  }
+  if (!libere.size) return [];
+  const rinominate = [];
+  for (const r of righe) {
+    if (noti.has(r.id) || !r.atleta.chiave) continue;
+    const vecchio = libere.get(`${r.atleta.chiave}|${valoreRiga(r)}`)?.shift();
+    if (!vecchio) continue;
+    noti.set(r.id, noti.get(vecchio));
+    noti.delete(vecchio);
+    rinominate.push({ k: r.atleta.chiave, da: `${gara.id}|${vecchio}`, a: `${gara.id}|${r.id}` });
+  }
+  return rinominate;
+}
+
+/**
  * Toglie dalle schede degli atleti i risultati di una gara che non valgono più: righe sparite dalla fonte
  * (un tempo sbagliato poi sostituito) o con il tempo cambiato (il nuovo si aggiunge dopo). Poi ricalcola i
  * personali e gli stagionali di quelle gare con lo storico pulito. Restituisce quanti risultati ha tolto.
  */
 export async function togliRisultati({
-  db, rtdb, daTogliere, primati, primatiToccati, vasca, adesso, correnti = new Map(),
+  db, rtdb, daTogliere, rinominate = [], primati, primatiToccati, vasca, adesso, correnti = new Map(),
 }) {
   const perAtleta = new Map();
   for (const { k, i } of daTogliere) {
     if (!k || eNascosto(k)) continue;
     if (!perAtleta.has(k)) perAtleta.set(k, new Set());
     perAtleta.get(k).add(i);
+  }
+  // Id cambiati (riga ripubblicata): nella scheda il risultato resta, con l'id nuovo.
+  const nuoviId = new Map(); // k -> Map(id vecchio -> id nuovo)
+  for (const { k, da, a } of rinominate) {
+    if (!k || eNascosto(k)) continue;
+    if (!nuoviId.has(k)) nuoviId.set(k, new Map());
+    nuoviId.get(k).set(da, a);
+    if (!perAtleta.has(k)) perAtleta.set(k, new Set());
   }
   if (!perAtleta.size) return 0;
   let tolti = 0;
@@ -292,7 +328,14 @@ export async function togliRisultati({
     const doc = schede.get(`atleti/${k}`);
     if (!doc?.r?.length) continue;
     const via = doc.r.filter((x) => ids.has(x.i));
-    if (!via.length) continue;
+    const rinomina = nuoviId.get(k);
+    const daRinominare = rinomina ? doc.r.filter((x) => rinomina.has(x.i)) : [];
+    if (!via.length && !daRinominare.length) continue;
+    const resto = doc.r.filter((x) => !ids.has(x.i)).map((x) => (rinomina?.has(x.i) ? { ...x, i: rinomina.get(x.i) } : x));
+    if (!via.length) {
+      await db.aggiorna(`atleti/${k}`, { r: resto, agg: comeData(adesso) });
+      continue;
+    }
     tolti += via.length;
     const perCodice = new Map();
     for (const x of via) {
@@ -300,7 +343,7 @@ export async function togliRisultati({
       if (x.t) perCodice.get(x.c).add(Number(x.t));
     }
     gareToccate.set(k, perCodice);
-    await db.aggiorna(`atleti/${k}`, { r: doc.r.filter((x) => !ids.has(x.i)), agg: comeData(adesso) });
+    await db.aggiorna(`atleti/${k}`, { r: resto, agg: comeData(adesso) });
   }
   // Personali e stagionali ricalcolati dallo storico (tutta Italia e scheda già pulita), ma solo se venivano
   // proprio da un tempo tolto: gli altri restano come sono.
@@ -647,6 +690,9 @@ export async function aggiornaGare({
     righe = righe.filter(tempoPossibile);
     if (righe.length < lette) log(`Sede ${sedeBreve(s.sede)}: ${lette - righe.length} tempi impossibili saltati.`);
     const noti = prima && !ricalcola ? leggiNoti((await db.leggi(`stato-live/${s.sede}`))?.righe) : new Map();
+    // La fonte a volte ripubblica le righe con un id nuovo (stesso atleta, stesso tempo): è la stessa riga.
+    // Si tiene quella vecchia (niente notifica di nuovo) e nella scheda si cambia solo l'id.
+    const rinominate = rinominaRighe({ gara: g, righe, noti });
     // Storico datato degli atleti con un tempo nuovo (per PB e SB giusti anche se la gara si rilegge).
     const conTempoNuovo = righe.filter((r) => r.ms && r.atleta.chiave && !r.gara.staffetta
       && (!noti.has(r.id) || noti.get(r.id).v !== `${r.ms}` || noti.get(r.id).s > 0)).map((r) => r.atleta.chiave);
@@ -679,7 +725,7 @@ export async function aggiornaGare({
         if (saltate.has(id) || aMeta) ricorda[id] = testoNoto(n);
         else if (n.k && !n.s) sparite.push({ k: n.k, i: `${g.id}|${id}` });
       }
-      if (sparite.length || cambiate.length) {
+      if (sparite.length || cambiate.length || rinominate.length) {
         // Tempi di adesso di questa gara (senza quelli sospetti), per i personali ricalcolati.
         const inAttesa = new Set(sospette);
         const correnti = new Map();
@@ -690,9 +736,10 @@ export async function aggiornaGare({
         }
         try {
           const tolti = await togliRisultati({
-            db, rtdb, daTogliere: [...sparite, ...cambiate], primati, primatiToccati, vasca: g.vasca, adesso, correnti,
+            db, rtdb, daTogliere: [...sparite, ...cambiate], rinominate, primati, primatiToccati, vasca: g.vasca, adesso, correnti,
           });
           if (tolti) log(`Sede ${sedeBreve(s.sede)}: ${tolti} risultati non più validi tolti dalle schede.`);
+          if (rinominate.length) log(`Sede ${sedeBreve(s.sede)}: ${rinominate.length} righe ripubblicate con un id nuovo.`);
         } catch (e) {
           log(`Sede ${sedeBreve(s.sede)}: schede non ripulite (${e.message}).`);
         }

@@ -343,6 +343,17 @@ test('giro delle gare: primo giro senza notifiche, poi notifica a chi segue l\'a
   const tornato = await giro();
   assert.equal(tornato.nuoviTempi, 0);
   assert.deepEqual(tempiScheda(), [45_000, 51_000]);
+
+  // La fonte ripubblica la riga con un id nuovo e lo stesso tempo: è la stessa riga (niente notifica, niente
+  // doppione nella scheda: cambia solo l'id).
+  const avvisiOra = inviati.length;
+  cambia((a) => { if (a.id === `${scelta.id}b`) a.id = `${scelta.id}c`; });
+  const ripubblicata = await giro();
+  assert.equal(ripubblicata.nuoviTempi, 0);
+  assert.equal(inviati.length, avvisiOra);
+  assert.deepEqual(tempiScheda(), [45_000, 51_000]);
+  assert.ok(db.docs.get(`atleti/${k}`).r.some((x) => x.i === `${idGara}|${scelta.id}c` && x.t === 45_000 && x.b === 'PB'));
+  assert.equal(primato()[0], 45_000);
 });
 
 test('gare di tutta Italia: calendario, dettaglio e classifica', async () => {
