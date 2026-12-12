@@ -287,34 +287,45 @@ export async function togliRisultati({
   if (!perAtleta.size) return 0;
   let tolti = 0;
   const schede = await db.leggiTanti([...perAtleta.keys()].map((k) => `atleti/${k}`));
-  const gareToccate = new Map(); // k -> Set(codice gara)
+  const gareToccate = new Map(); // k -> Map(codice gara -> Set(tempi tolti))
   for (const [k, ids] of perAtleta) {
     const doc = schede.get(`atleti/${k}`);
     if (!doc?.r?.length) continue;
     const via = doc.r.filter((x) => ids.has(x.i));
     if (!via.length) continue;
     tolti += via.length;
-    gareToccate.set(k, new Set(via.map((x) => x.c)));
+    const perCodice = new Map();
+    for (const x of via) {
+      if (!perCodice.has(x.c)) perCodice.set(x.c, new Set());
+      if (x.t) perCodice.get(x.c).add(Number(x.t));
+    }
+    gareToccate.set(k, perCodice);
     await db.aggiorna(`atleti/${k}`, { r: doc.r.filter((x) => !ids.has(x.i)), agg: comeData(adesso) });
   }
-  // Personali e stagionali ricalcolati dallo storico (tutta Italia e scheda già pulita).
+  // Personali e stagionali ricalcolati dallo storico (tutta Italia e scheda già pulita), ma solo se venivano
+  // proprio da un tempo tolto: gli altri restano come sono.
   if (gareToccate.size) {
     const storia = await storiaAtleti({ db, rtdb, chiavi: [...gareToccate.keys()] });
     const st = stagione(adesso.slice(0, 10));
     for (const [k, codici] of gareToccate) {
       const tempi = storia.get(k);
       if (!tempi) continue;
-      for (const c of codici) {
+      for (const [c, tempiTolti] of codici) {
         const sx = (schede.get(`atleti/${k}`)?.sx) === 'F' ? 'F' : 'M';
         const percorso = percorsoPrimati(vasca, c, sx);
         if (!primati.has(percorso)) primati.set(percorso, (await db.leggi(percorso))?.atleti ?? {});
+        const ora = leggiPrimato(primati.get(percorso)[k]);
+        if (!ora || (!tempiTolti.has(ora.p) && !tempiTolti.has(ora.s))) continue;
         // (con i tempi di adesso di questa gara, che nella scheda entrano più avanti nello stesso giro)
         const suoi = [...tempi, ...(correnti.get(k) ?? [])].filter((x) => x.c === c && Number(x.v) === Number(vasca));
-        const p = suoi.length ? Math.min(...suoi.map((x) => x.t)) : null;
-        const stagionali = suoi.filter((x) => stagione(x.d) === st);
-        const sb = stagionali.length ? Math.min(...stagionali.map((x) => x.t)) : null;
+        // Si ricalcola solo la parte che veniva dal tempo tolto (l'altra può venire da fonti fuori dallo storico).
+        const minimo = (xs) => (xs.length ? Math.min(...xs.map((x) => x.t)) : null);
+        const pStoria = minimo(suoi);
+        const sStoria = minimo(suoi.filter((x) => stagione(x.d) === st));
+        const p = tempiTolti.has(ora.p) ? pStoria : Math.min(ora.p ?? Infinity, pStoria ?? Infinity);
+        const sb = tempiTolti.has(ora.s) || ora.st !== st ? sStoria : Math.min(ora.s ?? Infinity, sStoria ?? Infinity);
         const tabella = primati.get(percorso);
-        if (p) tabella[k] = [p, sb ?? '', sb ? st : ''].join('|');
+        if (Number.isFinite(p) && p > 0) tabella[k] = [p, Number.isFinite(sb) ? sb : '', Number.isFinite(sb) ? st : ''].join('|');
         else delete tabella[k];
         primatiToccati.add(percorso);
       }
