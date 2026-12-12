@@ -33,11 +33,11 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/esiti"
           node misura/sonda-record.mjs "$RUNNER_TEMP/esiti"
-      - name: Diagnosi di dicembre (sola lettura)
+      - name: Schede da ripulire (RIPARA=1 scrive)
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-          FONTI: ${{ secrets.FONTI }}
-        run: node misura/pb-errati.mjs "$RUNNER_TEMP/esiti"
+          RIPARA: '0'
+        run: node misura/ripara-schede.mjs "$RUNNER_TEMP/esiti"
       - name: Playwright
         if: false
         working-directory: misura
