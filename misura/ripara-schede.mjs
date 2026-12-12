@@ -85,7 +85,9 @@ function sistema(k, r) {
   });
   const togli = new Map(); // n -> tipo
   const nuovo = new Map(); // n -> voce cambiata
-  const conta = { rinominati: 0, aggiornati: 0, badge: 0 };
+  const conta = {
+    rinominati: 0, aggiornati: 0, badge: 0, date: 0,
+  };
   const sostituiti = []; // tempi sbagliati sostituiti da quello di adesso (contano come tolti per i personali)
   const presiPerGara = new Map();
   for (const [chiave, indici] of perGC) {
@@ -138,6 +140,12 @@ function sistema(k, r) {
       togli.set(n, righe.length ? 'corretto' : 'sparito');
     }
   }
+  // Date sbagliate (1° gennaio 1970, da una lettura di luglio): la data della gara.
+  r.forEach((x, n) => {
+    const base = nuovo.get(n) ?? x;
+    const dal = x?.g && live.gare?.[x.g]?.dal;
+    if (!togli.has(n) && dal && base.d && base.d < '2000') { nuovo.set(n, { ...base, d: dal }); conta.date++; }
+  });
   const via = [];
   const resto = [];
   r.forEach((x, n) => {
@@ -151,7 +159,7 @@ function sistema(k, r) {
 
 const schede = await db.leggiTanti([...chiavi].map((k) => `atleti/${k}`));
 const uscita = {
-  scrivi: SCRIVI, gare: gare.size, saltate, atleti: chiavi.size, attivi: attivi.size, schede: 0, tolti: 0, rinominati: 0, aggiornati: 0, badge: 0, primati: 0, lavori: 0,
+  scrivi: SCRIVI, gare: gare.size, saltate, atleti: chiavi.size, attivi: attivi.size, schede: 0, tolti: 0, rinominati: 0, aggiornati: 0, badge: 0, dateSistemate: 0, primati: 0, lavori: 0,
   date1970: {}, perGara: {}, tipi: {}, tipiPerGara: {}, dettaglio: [], verifiche: [],
 };
 for (const [, doc] of schede) {
@@ -177,6 +185,7 @@ for (const [percorso, letta] of schede) {
   uscita.rinominati += esito.rinominati;
   uscita.aggiornati += esito.aggiornati;
   uscita.badge += esito.badge;
+  uscita.dateSistemate += esito.date;
   for (const x of vecchi) {
     uscita.perGara[x.g] = (uscita.perGara[x.g] ?? 0) + 1;
     uscita.tipi[x.tipo] = (uscita.tipi[x.tipo] ?? 0) + 1;
@@ -265,4 +274,4 @@ for (const k of [...chiavi].filter((x) => IMPRONTE.includes(impronta(x)))) {
 writeFileSync(`${cartella}/ripara-schede.json`, JSON.stringify(uscita, null, 1));
 const date1970 = Object.values(uscita.date1970).reduce((a, b) => a + b, 0);
 console.log(`Tolti per tipo: ${JSON.stringify(uscita.tipi)}.`);
-console.log(`Scrive: ${SCRIVI ? 'sì' : 'no'}; gare: ${uscita.gare} (saltate ${saltate}); atleti: ${uscita.atleti}; schede da sistemare: ${uscita.schede}; risultati tolti: ${uscita.tolti}; id aggiornati: ${uscita.rinominati}; tempi corretti nella scheda: ${uscita.aggiornati}; badge allineati: ${uscita.badge}; primati cambiati: ${uscita.primati}; gare da rileggere: ${uscita.lavori}; date prima del 2000: ${date1970}.`);
+console.log(`Scrive: ${SCRIVI ? 'sì' : 'no'}; gare: ${uscita.gare} (saltate ${saltate}); atleti: ${uscita.atleti}; schede da sistemare: ${uscita.schede}; risultati tolti: ${uscita.tolti}; id aggiornati: ${uscita.rinominati}; tempi corretti nella scheda: ${uscita.aggiornati}; badge allineati: ${uscita.badge}; date sistemate: ${uscita.dateSistemate}; primati cambiati: ${uscita.primati}; gare da rileggere: ${uscita.lavori}; date prima del 2000: ${date1970}.`);
