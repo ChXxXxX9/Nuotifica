@@ -49,7 +49,7 @@ for (const [id, g] of Object.entries(live.gare ?? {})) {
       ids.set(rid, { v, k: k || '' });
     }
   }
-  const righe = new Map();
+  const perKC = new Map(); // "k|c" -> righe di adesso dell'atleta in quella gara
   for (const doc of docs) {
     for (const ev of doc.eventi ?? []) {
       for (const b of ev.b ?? []) {
@@ -57,70 +57,101 @@ for (const [id, g] of Object.entries(live.gare ?? {})) {
           if (!r.k) continue;
           chiavi.add(r.k);
           if (g.al >= ieri) attivi.add(r.k);
-          const chiave = `${r.k}|${ev.c}|${valore(r)}`;
-          righe.set(chiave, (righe.get(chiave) ?? 0) + 1);
-          righe.set(`${r.k}|${ev.c}`, (righe.get(`${r.k}|${ev.c}`) ?? 0) + 1);
+          const chiave = `${r.k}|${ev.c}`;
+          if (!perKC.has(chiave)) perKC.set(chiave, []);
+          perKC.get(chiave).push({
+            v: valore(r), t: r.t, x: r.x, b: r.b, dp: r.dp, pt: r.pt, sp: r.sp,
+          });
         }
       }
     }
   }
-  gare.set(id, { righe, ids, vasca: Number(g.vasca), tipo: g.tipo ?? '' });
+  gare.set(id, { perKC, ids, vasca: Number(g.vasca), tipo: g.tipo ?? '' });
 }
 
 // 2. Cosa cambia in una scheda (pura: si rifà sulla scheda riletta prima di scrivere).
+//    Per ogni gara e gara nuotata (100 SL…), i risultati della scheda si abbinano alle righe di adesso per tempo:
+//    abbinati = restano (con badge come nella pagina della gara e id di adesso); un tempo che nella gara non c'è
+//    più prende il posto di una riga di adesso rimasta senza risultato (tempo corretto), altrimenti si toglie.
+const CAMPI = ['t', 'x', 'b', 'dp', 'pt', 'sp'];
 function sistema(k, r) {
-  const via = [];
-  const rinominati = [];
-  const perGruppo = new Map(); // "g|c|valore" -> [indici]
+  const perGC = new Map(); // "g|c" -> [indici]
   r.forEach((x, n) => {
     const g = x?.g && gare.get(x.g);
     if (!g || !String(x.i ?? '').startsWith(`${x.g}|`)) return;
-    const chiave = `${x.g}|${x.c}|${valore(x)}`;
-    if (!perGruppo.has(chiave)) perGruppo.set(chiave, []);
-    perGruppo.get(chiave).push(n);
+    const chiave = `${x.g}|${x.c}`;
+    if (!perGC.has(chiave)) perGC.set(chiave, []);
+    perGC.get(chiave).push(n);
   });
-  const togli = new Set();
-  const tipi = new Map();
-  const nuovoId = new Map();
-  const presi = new Set(); // id di adesso già usati in questa scheda
-  for (const [chiave, indici] of perGruppo) {
-    const [gid, c, v] = [chiave.slice(0, chiave.indexOf('|')), ...chiave.slice(chiave.indexOf('|') + 1).split('|')];
+  const togli = new Map(); // n -> tipo
+  const nuovo = new Map(); // n -> voce cambiata
+  const conta = { rinominati: 0, aggiornati: 0, badge: 0 };
+  const sostituiti = []; // tempi sbagliati sostituiti da quello di adesso (contano come tolti per i personali)
+  const presiPerGara = new Map();
+  for (const [chiave, indici] of perGC) {
+    const gid = chiave.slice(0, chiave.lastIndexOf('|'));
+    const c = chiave.slice(chiave.lastIndexOf('|') + 1);
     const g = gare.get(gid);
-    const quante = g.righe.get(`${k}|${c}|${v}`) ?? 0;
+    if (!presiPerGara.has(gid)) presiPerGara.set(gid, new Set());
+    const presi = presiPerGara.get(gid);
+    const righe = g.perKC.get(`${k}|${c}`) ?? [];
+    const libere = righe.map((_, j) => j);
     const idDi = (n) => String(r[n].i).slice(gid.length + 1);
-    const esatto = (n) => g.ids.get(idDi(n))?.v === v;
-    // Prima quelli con l'id di adesso, poi quelli con il badge, poi in ordine.
+    const esatto = (n) => g.ids.get(idDi(n))?.v === valore(r[n]);
     const ordine = [...indici].sort((a, b) => (esatto(b) - esatto(a)) || ((r[b].b ? 1 : 0) - (r[a].b ? 1 : 0)) || a - b);
-    ordine.forEach((n, pos) => {
-      if (pos >= quante) {
-        togli.add(n);
-        // (per l'esito: doppione, tempo corretto dalla fonte, o atleta che in quella gara non c'è più)
-        tipi.set(n, quante ? 'doppione' : (g.righe.get(`${k}|${c}`) ? 'corretto' : 'sparito'));
-        return;
+    const abbina = (n, riga, aggiornaTempo) => {
+      const x = r[n];
+      const dopo = { ...x };
+      // Id di adesso: il suo se è già giusto, altrimenti quello dell'atleta con lo stesso tempo (unico).
+      let id = idDi(n);
+      if (!(g.ids.get(id)?.v === riga.v && !presi.has(id))) {
+        const suoi = [...g.ids].filter(([rid, y]) => !presi.has(rid) && y.v === riga.v && y.k === k).map(([rid]) => rid);
+        const senza = suoi.length ? [] : [...g.ids].filter(([rid, y]) => !presi.has(rid) && y.v === riga.v && !y.k).map(([rid]) => rid);
+        const scelto = suoi[0] ?? (senza.length === 1 ? senza[0] : null);
+        if (scelto) id = scelto;
       }
-      if (esatto(n) && !presi.has(idDi(n))) { presi.add(idDi(n)); return; }
-      // Id vecchio: si cerca l'id di adesso di questo atleta con lo stesso valore (unico).
-      const candidati = [...g.ids].filter(([rid, x]) => !presi.has(rid) && x.v === v && x.k === k).map(([rid]) => rid);
-      const senzaChiave = candidati.length ? [] : [...g.ids].filter(([rid, x]) => !presi.has(rid) && x.v === v && !x.k).map(([rid]) => rid);
-      const scelto = candidati[0] ?? (senzaChiave.length === 1 ? senzaChiave[0] : null);
-      if (scelto) {
-        presi.add(scelto);
-        if (scelto !== idDi(n)) nuovoId.set(n, `${gid}|${scelto}`);
+      presi.add(id);
+      if (id !== idDi(n)) { dopo.i = `${gid}|${id}`; conta.rinominati++; }
+      const campi = aggiornaTempo ? CAMPI : ['b', 'dp'];
+      let cambiato = dopo.i !== x.i;
+      for (const f of campi) {
+        const v = riga[f];
+        if (JSON.stringify(v ?? null) === JSON.stringify(x[f] ?? null)) continue;
+        if (v === undefined || v === null || v === '') delete dopo[f]; else dopo[f] = v;
+        cambiato = true;
+        if (!aggiornaTempo) conta.badge++;
       }
-    });
+      if (aggiornaTempo) { conta.aggiornati++; sostituiti.push({ ...x, tipo: 'aggiornato' }); }
+      if (cambiato) nuovo.set(n, dopo);
+    };
+    const avanzi = [];
+    for (const n of ordine) {
+      const v = valore(r[n]);
+      const pos = libere.findIndex((j) => righe[j].v === v);
+      if (pos >= 0) abbina(n, righe[libere.splice(pos, 1)[0]], false);
+      else avanzi.push(n);
+    }
+    for (const n of avanzi) {
+      const v = valore(r[n]);
+      if (righe.some((y) => y.v === v)) { togli.set(n, 'doppione'); continue; }
+      if (libere.length) { abbina(n, righe[libere.shift()], true); continue; }
+      togli.set(n, righe.length ? 'corretto' : 'sparito');
+    }
   }
+  const via = [];
   const resto = [];
   r.forEach((x, n) => {
-    if (togli.has(n)) { via.push({ ...x, tipo: tipi.get(n) }); return; }
-    if (nuovoId.has(n)) { rinominati.push({ da: x.i, a: nuovoId.get(n) }); resto.push({ ...x, i: nuovoId.get(n) }); return; }
-    resto.push(x);
+    if (togli.has(n)) via.push({ ...x, tipo: togli.get(n) });
+    else resto.push(nuovo.get(n) ?? x);
   });
-  return { via, rinominati, resto };
+  return {
+    via, resto, sostituiti, ...conta, cambia: via.length > 0 || nuovo.size > 0,
+  };
 }
 
 const schede = await db.leggiTanti([...chiavi].map((k) => `atleti/${k}`));
 const uscita = {
-  scrivi: SCRIVI, gare: gare.size, saltate, atleti: chiavi.size, attivi: attivi.size, schede: 0, tolti: 0, rinominati: 0, primati: 0, lavori: 0,
+  scrivi: SCRIVI, gare: gare.size, saltate, atleti: chiavi.size, attivi: attivi.size, schede: 0, tolti: 0, rinominati: 0, aggiornati: 0, badge: 0, primati: 0, lavori: 0,
   date1970: {}, perGara: {}, tipi: {}, tipiPerGara: {}, dettaglio: [], verifiche: [],
 };
 for (const [, doc] of schede) {
@@ -134,25 +165,29 @@ const toccateGare = new Map();
 for (const [percorso, letta] of schede) {
   const k = percorso.slice(7);
   if (!letta?.r?.length) continue;
-  if (!sistema(k, letta.r).via.length && !sistema(k, letta.r).rinominati.length) continue;
+  if (!sistema(k, letta.r).cambia) continue;
   const doc = SCRIVI && attivi.has(k) ? await db.leggi(percorso) : letta;
   if (!doc?.r) continue;
-  const { via, rinominati, resto } = sistema(k, doc.r);
-  if (!via.length && !rinominati.length) continue;
+  const esito = sistema(k, doc.r);
+  if (!esito.cambia) continue;
+  const { via, resto, sostituiti } = esito;
+  const vecchi = [...via, ...sostituiti];
   uscita.schede++;
   uscita.tolti += via.length;
-  uscita.rinominati += rinominati.length;
-  for (const x of via) {
+  uscita.rinominati += esito.rinominati;
+  uscita.aggiornati += esito.aggiornati;
+  uscita.badge += esito.badge;
+  for (const x of vecchi) {
     uscita.perGara[x.g] = (uscita.perGara[x.g] ?? 0) + 1;
     uscita.tipi[x.tipo] = (uscita.tipi[x.tipo] ?? 0) + 1;
     uscita.tipiPerGara[`${x.g}|${x.tipo}`] = (uscita.tipiPerGara[`${x.g}|${x.tipo}`] ?? 0) + 1;
-    toccateGare.set(x.g, true);
+    if (x.tipo !== 'doppione') toccateGare.set(x.g, true);
   }
   if (SCRIVI) await db.aggiorna(percorso, { r: resto, agg: comeData(adesso) });
   // (il campo "tipo" serve solo all'esito: nelle schede non entra)
 
   const cambi = [];
-  if (via.length) {
+  if (vecchi.length) {
     const it = leggiAtletaItalia(await rtdb.leggi(`a/${k}`).catch(() => null));
     const valido = (x) => x && x.c && Number(x.t) > 0 && x.d && x.tp !== 'p';
     const storia = [
@@ -161,7 +196,7 @@ for (const [percorso, letta] of schede) {
     ];
     const sx = doc.sx === 'F' ? 'F' : 'M';
     const toccate = new Map();
-    for (const x of via) {
+    for (const x of vecchi) {
       const chiave = `${Number(x.v)}-${x.c}`;
       if (!toccate.has(chiave)) toccate.set(chiave, { v: Number(x.v), c: x.c, tempi: new Set() });
       if (x.t) toccate.get(chiave).tempi.add(Number(x.t));
@@ -189,10 +224,10 @@ for (const [percorso, letta] of schede) {
   if (uscita.dettaglio.length < 400 || IMPRONTE.includes(impronta(k))) {
     uscita.dettaglio.push({
       h: impronta(k),
-      via: via.map((x) => ({ g: x.g, i: x.i, c: x.c, v: x.v, t: x.t, x: x.x, d: x.d, b: x.b ?? null, tipo: x.tipo })),
+      via: vecchi.map((x) => ({ g: x.g, i: x.i, c: x.c, v: x.v, t: x.t, x: x.x, d: x.d, b: x.b ?? null, tipo: x.tipo })),
       // risultati della stessa gara rimasti, per controllo
-      resto: resto.filter((x) => via.some((y) => y.g === x.g && y.c === x.c)).map((x) => ({ g: x.g, c: x.c, t: x.t, b: x.b ?? null, d: x.d })),
-      rinominati: rinominati.length,
+      resto: resto.filter((x) => vecchi.some((y) => y.g === x.g && y.c === x.c)).map((x) => ({ g: x.g, c: x.c, t: x.t, b: x.b ?? null, d: x.d })),
+      aggiornati: esito.aggiornati,
       cambi,
     });
   }
@@ -230,4 +265,4 @@ for (const k of [...chiavi].filter((x) => IMPRONTE.includes(impronta(x)))) {
 writeFileSync(`${cartella}/ripara-schede.json`, JSON.stringify(uscita, null, 1));
 const date1970 = Object.values(uscita.date1970).reduce((a, b) => a + b, 0);
 console.log(`Tolti per tipo: ${JSON.stringify(uscita.tipi)}.`);
-console.log(`Scrive: ${SCRIVI ? 'sì' : 'no'}; gare: ${uscita.gare} (saltate ${saltate}); atleti: ${uscita.atleti}; schede da sistemare: ${uscita.schede}; risultati tolti: ${uscita.tolti}; id aggiornati: ${uscita.rinominati}; primati cambiati: ${uscita.primati}; gare da rileggere: ${uscita.lavori}; date prima del 2000: ${date1970}.`);
+console.log(`Scrive: ${SCRIVI ? 'sì' : 'no'}; gare: ${uscita.gare} (saltate ${saltate}); atleti: ${uscita.atleti}; schede da sistemare: ${uscita.schede}; risultati tolti: ${uscita.tolti}; id aggiornati: ${uscita.rinominati}; tempi corretti nella scheda: ${uscita.aggiornati}; badge allineati: ${uscita.badge}; primati cambiati: ${uscita.primati}; gare da rileggere: ${uscita.lavori}; date prima del 2000: ${date1970}.`);
