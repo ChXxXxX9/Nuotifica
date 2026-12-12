@@ -37,6 +37,10 @@ jobs:
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: node misura/record-attesa.mjs "$RUNNER_TEMP/esiti"
+      - name: Tempi strani nelle gare (sola lettura)
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: node misura/gara-strana.mjs "$RUNNER_TEMP/esiti"
       - name: Playwright
         if: false
         working-directory: misura
