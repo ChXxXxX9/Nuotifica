@@ -33,14 +33,11 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/esiti"
           node misura/sonda-record.mjs "$RUNNER_TEMP/esiti"
-      - name: Tempi da record in attesa (sola lettura)
+      - name: Diagnosi di dicembre (sola lettura)
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-        run: node misura/record-attesa.mjs "$RUNNER_TEMP/esiti"
-      - name: Tempi strani nelle gare (sola lettura)
-        env:
-          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-        run: node misura/gara-strana.mjs "$RUNNER_TEMP/esiti"
+          FONTI: ${{ secrets.FONTI }}
+        run: node misura/diagnosi-dicembre.mjs "$RUNNER_TEMP/esiti"
       - name: Playwright
         if: false
         working-directory: misura
