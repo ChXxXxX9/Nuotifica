@@ -5,7 +5,7 @@ import {
   parametriHash, conCache, impostaNascosti,
 } from './nucleo.js';
 import {
-  quando, tempo, nomeGara, nomeStagione, stagioneCorrente, impostaRegoleCategorie, regoleCategorie, testoPeriodoLimite,
+  quando, tempo, nomeGara, nomeStagione, stagioneCorrente, impostaRegoleCategorie, regoleCategorie, testoPeriodoLimite, giorno,
 } from './formato.js';
 import {
   regoleInTesto, regoleDaTesto, nomeCodice, anniCodice,
@@ -988,8 +988,20 @@ async function brema() {
   // Conc.E"…), poi le altre.
   const eBrema = (g) => /brema|a squadre/i.test(g.nome ?? '') || (g.sedi ?? []).some((x) => /brema/i.test(x?.n ?? ''));
   const scelte = [...(gare ?? [])].sort((a, b) => Number(eBrema(b)) - Number(eBrema(a)) || (b.dal ?? '').localeCompare(a.dal ?? ''))
-    .slice(0, 40);
-  if (c.gara && !scelte.some((g) => g.id === c.gara)) scelte.unshift({ id: c.gara, nome: c.gara, dal: '' });
+    .slice(0, 60);
+  // Nella tendina le gare sono divise per regione (prima il Lazio), con data, luogo, concentramenti e da dove
+  // arrivano i risultati (diretta o a gara finita).
+  const regioneDi = (g) => g.regione || (g.fonte === 'diretta' ? 'Lazio' : 'Regione non indicata');
+  const regioni = [...new Set(scelte.map(regioneDi))]
+    .sort((a, b) => (a === 'Lazio' ? -1 : b === 'Lazio' ? 1 : a === 'Regione non indicata' ? 1 : b === 'Regione non indicata' ? -1 : a.localeCompare(b, 'it')));
+  const etichetta = (g) => [
+    g.dal ? giorno(g.dal) : '',
+    g.nome,
+    g.luogo,
+    g.sedi?.length > 1 ? `${g.sedi.length} concentramenti` : '',
+    g.fonte === 'diretta' ? 'diretta' : g.fonte === 'italia' ? 'a gara finita' : '',
+  ].filter(Boolean).join(' · ');
+  if (c.gara && !scelte.some((g) => g.id === c.gara)) scelte.unshift({ id: c.gara, nome: 'Gara scelta prima (non più in elenco)', dal: '' });
   let tabelleNuove = null;
   disegna(pagina('brema', `
     <p class="intro">Coppa Brema (edizione in corso; per ora le gare del Lazio). Il banner in Home e la sezione si vedono solo quando è accesa; il controllore aggiorna banner e classifica entro 5 minuti da ogni modifica. La classifica si ricalcola da sola quando arrivano risultati nuovi.</p>
@@ -1005,7 +1017,8 @@ async function brema() {
       <label class="campo">Gara della Brema
         <select name="gara">
           <option value="">— scegli —</option>
-          ${scelte.map((g) => `<option value="${esc(g.id)}" ${c.gara === g.id ? 'selected' : ''}>${esc(`${g.dal ? `${g.dal} · ` : ''}${g.nome}`)}</option>`).join('')}
+          ${regioni.map((r) => `<optgroup label="${esc(r)}">${scelte.filter((g) => regioneDi(g) === r)
+    .map((g) => `<option value="${esc(g.id)}" ${c.gara === g.id ? 'selected' : ''}>${esc(etichetta(g))}</option>`).join('')}</optgroup>`).join('')}
         </select>
       </label>
       <label class="campo">Visibile fino al (compreso; vuoto = finché è accesa)
