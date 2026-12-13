@@ -1996,3 +1996,9 @@ body.brema {
 .riquadro-stato b { font-weight: 800; }
 .riquadro-stato span { color: var(--tenue); font-size: 13px; }
 .campo-scelta { flex-direction: row !important; align-items: center; gap: 10px; }
+.scelta-gare { display: flex; flex-direction: column; gap: 2px; max-height: 340px; overflow-y: auto; padding: 4px 12px 10px; border: 1px solid var(--linea); border-radius: var(--r); background: var(--piastrella); }
+.scelta-gare-regione { margin: 10px 0 2px; font-size: 12px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--tenue); }
+.scelta-gare .campo-scelta { align-items: flex-start; padding: 6px 0; font-size: 14px; line-height: 1.35; }
+.scelta-gare .campo-scelta input { min-height: 0; width: 20px; height: 20px; padding: 0; margin: 0; flex: none; accent-color: var(--cloro); }
+.scelta-gare .campo-scelta { display: flex; font-weight: 600; color: var(--testo); }
+.etichetta-brema { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 6px; font-size: 11px; font-weight: 800; background: var(--cloro); color: var(--su-cloro); vertical-align: 1px; }

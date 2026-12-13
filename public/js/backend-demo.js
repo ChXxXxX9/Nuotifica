@@ -173,7 +173,10 @@ function bremaDemo() {
   const calcolo = calcolaBrema({ righe, tabelle });
   bremaDemoCache = {
     ...documentoBrema({
-      calcolo, gara: 'lbrema-demo', sedi, nome: 'Coppa Brema 2026', adesso: new Date(ora - 12 * 60_000), tabelle,
+      // (due gare, come nel Lazio 2026: un giorno con un concentramento, il giorno dopo con due)
+      calcolo,
+      gare: [{ id: 'lbrema-demo', dal: '2026-12-12', sedi: [sedi[0]] }, { id: 'lbrema-demo-2', dal: '2026-12-13', sedi: [sedi[1], sedi[2]] }],
+      nome: 'Coppa Brema 2026', adesso: new Date(ora - 12 * 60_000), tabelle,
     }),
     tabelleNome: tabelle.nome,
     soglia: tabelle.soglia,
@@ -181,7 +184,7 @@ function bremaDemo() {
   return bremaDemoCache;
 }
 let configBremaDemo = {
-  attiva: true, gara: 'lbrema-demo', nome: 'Coppa Brema 2026', fino: '', tabelle: JSON.stringify(ESEMPIO_TABELLE),
+  attiva: true, gare: ['lbrema-demo', 'lbrema-demo-2'], nome: 'Coppa Brema 2026', fino: '', tabelle: JSON.stringify(ESEMPIO_TABELLE),
 };
 
 function recordDemo() {
@@ -562,7 +565,7 @@ export function creaBackendDemo() {
     async salvaObiettivi(uid, obiettivi) { await pausa(); profilo.obiettivi = obiettivi; },
     async salvaLimitiSeguiti(uid, l) { await pausa(); profilo.limiti = l; },
     async leggiCategorie() { await pausa(40); return null; },
-    bannerBrema: () => (configBremaDemo.attiva ? { nome: configBremaDemo.nome, gara: configBremaDemo.gara } : null),
+    bannerBrema: () => (configBremaDemo.attiva ? { nome: configBremaDemo.nome } : null),
     async leggiBrema() { await pausa(120); return bremaDemo(); },
     async leggiConfigBrema() { await pausa(60); return { ...configBremaDemo }; },
     async salvaConfigBrema(campi) { await pausa(); configBremaDemo = { ...configBremaDemo, ...campi, versione: String(Date.now()) }; },

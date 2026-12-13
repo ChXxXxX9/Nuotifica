@@ -221,16 +221,29 @@ export function posizioniSquadre(lista) {
 const pulito = (v) => String(v ?? '').replace(/\|/g, '/');
 
 /**
+ * Gare scelte in Admin per la Brema: può essere più di una (nel Lazio 2026 la diretta ne fa due, una per
+ * giorno: 12/12 con un concentramento, 13/12 con due). Prima c'era una gara sola (`gara`).
+ */
+export function gareScelte(config) {
+  if (Array.isArray(config?.gare)) return [...new Set(config.gare.filter((x) => typeof x === 'string' && x))];
+  return config?.gara ? [config.gara] : [];
+}
+
+/**
  * Documento compatto per l'app (uno solo, letto una volta). Firestore non accetta liste dentro liste: ogni
  * prestazione è una riga di testo "sx|c|sede|k|n|s|y|t|x|punti|base|conta|motivo|cat"; le tabelle sono un JSON.
+ * `gare`: [{ id, dal, sedi }] (le gare scelte, per i collegamenti ai concentramenti); `sedi`: tutti i
+ * concentramenti; `gara`: la prima (per le versioni dell'app di prima).
  */
 export function documentoBrema({
-  calcolo, gara, sedi, nome, adesso, tabelle,
+  calcolo, gara, gare, sedi, nome, adesso, tabelle,
 }) {
+  const elenco = gare?.length ? gare : [{ id: gara ?? '', dal: '', sedi: sedi ?? [] }];
   return {
-    gara,
+    gara: elenco[0].id,
+    gare: elenco.map((g) => ({ id: g.id, dal: g.dal ?? '', sedi: g.sedi ?? [] })),
     nome,
-    sedi,
+    sedi: sedi ?? [...new Set(elenco.flatMap((g) => g.sedi ?? []))],
     aggiornato: adesso,
     p: calcolo.prestazioni.map((p) => [p.sx, p.c, p.sede, p.k, p.n, p.s, p.y ?? '', p.t ?? '', p.x, p.punti, p.base, p.conta ? 1 : 0, p.motivo, p.cat].map(pulito).join('|')),
     squadre: calcolo.squadre,

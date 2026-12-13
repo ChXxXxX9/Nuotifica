@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   leggiTabelle, puntiTabella, puntiBrema, calcolaBrema, documentoBrema, leggiPrestazioni, classificaAtleti,
-  posizioniSquadre, ESEMPIO_TABELLE, PROGRAMMA, tempoMs,
+  posizioniSquadre, ESEMPIO_TABELLE, PROGRAMMA, tempoMs, gareScelte,
 } from '../src/brema.js';
 import {
   aggiornaBrema, bannerBrema, righeDaDocumenti, nascondi,
@@ -171,7 +171,7 @@ test('Brema: giro del controllore (banner, ricalcolo solo quando serve)', async 
   const config = () => db.docs.get('config/brema');
   const uno = await aggiornaBrema({ db, config: config(), adesso: '2026-12-20T10:00:00Z', oggi: '2026-12-20', log: () => {} });
   assert.equal(uno.banner, 'acceso');
-  assert.deepEqual(db.docs.get('meta/gare-diretta').brema, { nome: 'Coppa Brema 2026', gara: 'lbrema', fino: '2026-12-23' });
+  assert.deepEqual(db.docs.get('meta/gare-diretta').brema, { nome: 'Coppa Brema 2026', fino: '2026-12-23' });
   const cl = db.docs.get('brema/classifica');
   // 50DO non è una gara della Brema: fuori.
   assert.equal(cl.p.length, 3);
@@ -257,4 +257,46 @@ test('Brema: tempo base, troncato (non arrotondato), senza tetto a 1000 (tetto s
     },
   };
   assert.equal(puntiTabella(leggiTabelle(json).tabelle, 'M', '100SL', 40000), 1150);
+});
+
+test('Brema: più gare scelte in Admin (una per giorno) messe insieme in una classifica', async () => {
+  assert.deepEqual(gareScelte({ gara: 'x' }), ['x']);
+  assert.deepEqual(gareScelte({ gare: ['a', 'b', 'a', ''], gara: 'a' }), ['a', 'b']);
+  assert.deepEqual(gareScelte({ gare: [], gara: 'a' }), []);
+  assert.deepEqual(gareScelte(null), []);
+  const cat = (sede, s, t) => ({
+    sede, sx: 'M', nome: 'Assoluti maschi',
+    eventi: [{ c: '50SL', b: [{ r: [{ n: `Atleta ${s}`, k: `a-${s}`.toLowerCase(), s, y: 2008, t }] }] }],
+  });
+  const db = dbFinto({
+    'config/brema': { attiva: true, gare: ['l13', 'l12'], gara: 'l13', nome: 'Coppa Brema 2026', tabelle: JSON.stringify(ESEMPIO_TABELLE), versione: 'v1' },
+    'meta/gare-diretta': { gare: [] },
+    'gare/l12': { nome: 'Campionato a squadre', dal: '2026-12-12', sedi: ['Conc. A/B'] },
+    'gare/l12/categorie/aa~m': cat('Conc. A/B', 'A', 24000),
+    'gare/l13': { nome: 'Campionato a squadre', dal: '2026-12-13', sedi: ['Conc. C/D', 'Conc. E'] },
+    'gare/l13/categorie/aa~m~1': cat('Conc. C/D', 'C', 25000),
+    'gare/l13/categorie/aa~m~2': cat('Conc. E', 'E', 26000),
+  });
+  const config = () => db.docs.get('config/brema');
+  await aggiornaBrema({ db, config: config(), adesso: '2026-12-13T18:00:00Z', oggi: '2026-12-13', log: () => {} });
+  assert.deepEqual(db.docs.get('meta/gare-diretta').brema, { nome: 'Coppa Brema 2026' });
+  const cl = db.docs.get('brema/classifica');
+  // Tutte e tre le squadre (dei due giorni) nella stessa classifica, gare in ordine di data.
+  assert.deepEqual(cl.squadre.M.map((x) => x.s), ['A', 'C', 'E']);
+  assert.deepEqual(cl.gare.map((g) => g.id), ['l12', 'l13']);
+  assert.deepEqual(cl.gare[1].sedi, ['Conc. C/D', 'Conc. E']);
+  assert.deepEqual(cl.sedi, ['Conc. A/B', 'Conc. C/D', 'Conc. E']);
+  assert.equal(cl.gara, 'l12');
+  // Si ricalcola quando arriva un risultato nuovo in una delle due gare, non in altre.
+  const prima = { ...db.conta };
+  await aggiornaBrema({ db, config: config(), toccate: ['altra'], adesso: '2026-12-13T18:05:00Z', oggi: '2026-12-13', log: () => {} });
+  assert.deepEqual(db.conta, prima);
+  await aggiornaBrema({ db, config: config(), toccate: ['l12'], adesso: '2026-12-13T18:10:00Z', oggi: '2026-12-13', log: () => {} });
+  assert.ok(db.conta.scritture > prima.scritture);
+  // Una gara scelta che non c'è (ancora): si calcola con quelle che ci sono.
+  const log = [];
+  db.docs.set('config/brema', { ...config(), gare: ['l12', 'manca'], versione: 'v2' });
+  await aggiornaBrema({ db, config: config(), adesso: '2026-12-13T18:15:00Z', oggi: '2026-12-13', log: (x) => log.push(x) });
+  assert.deepEqual(db.docs.get('brema/classifica').squadre.M.map((x) => x.s), ['A']);
+  assert.ok(log.some((x) => x.includes('1 gare su 2')));
 });

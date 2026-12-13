@@ -12,7 +12,7 @@ import {
 } from './categorie.js';
 import { leggiFileLimiti, leggiTabellaLimiti, righeDaTesto, modelloCsv } from './tabella-limiti.js';
 import { COLORI_ETICHETTA, htmlEtichetta } from './etichette-limiti.js';
-import { leggiTabelle, ESEMPIO_TABELLE } from './brema.js';
+import { leggiTabelle, ESEMPIO_TABELLE, gareScelte } from './brema.js';
 import { GARE, leggiTempo } from './viste-classifiche.js';
 import { cerca, cercaSquadre } from './viste-atleti.js';
 import { eAdmin } from './viste-consigli.js';
@@ -980,8 +980,10 @@ async function brema() {
   ]);
   if (!qui()) return;
   const c = {
-    attiva: false, gara: '', nome: 'Coppa Brema', fino: '', tabelle: '', ...(config ?? {}),
+    attiva: false, nome: 'Coppa Brema', fino: '', tabelle: '', ...(config ?? {}),
   };
+  // Le gare della Brema possono essere più di una: nel Lazio 2026 la diretta ne fa una per giorno.
+  const giaScelte = new Set(gareScelte(c));
   const lette = c.tabelle ? leggiTabelle(c.tabelle) : null;
   // Prima le gare della Brema: "Brema" o "a squadre" nel nome, o "Brema" nel nome dei concentramenti (nella
   // diretta del 2026 la gara si chiama "Campionato Nazionale a Squadre 2026" e le sedi "Coppa Caduti di Brema
@@ -989,8 +991,8 @@ async function brema() {
   const eBrema = (g) => /brema|a squadre/i.test(g.nome ?? '') || (g.sedi ?? []).some((x) => /brema/i.test(x?.n ?? ''));
   const scelte = [...(gare ?? [])].sort((a, b) => Number(eBrema(b)) - Number(eBrema(a)) || (b.dal ?? '').localeCompare(a.dal ?? ''))
     .slice(0, 60);
-  // Nella tendina le gare sono divise per regione (prima il Lazio), con data, luogo, concentramenti e da dove
-  // arrivano i risultati (diretta o a gara finita).
+  // Le gare sono divise per regione (prima il Lazio), con data, luogo, concentramenti e da dove arrivano i
+  // risultati (diretta o a gara finita); si possono scegliere più gare.
   const regioneDi = (g) => g.regione || (g.fonte === 'diretta' ? 'Lazio' : 'Regione non indicata');
   const regioni = [...new Set(scelte.map(regioneDi))]
     .sort((a, b) => (a === 'Lazio' ? -1 : b === 'Lazio' ? 1 : a === 'Regione non indicata' ? 1 : b === 'Regione non indicata' ? -1 : a.localeCompare(b, 'it')));
@@ -1001,7 +1003,9 @@ async function brema() {
     g.sedi?.length > 1 ? `${g.sedi.length} concentramenti` : '',
     g.fonte === 'diretta' ? 'diretta' : g.fonte === 'italia' ? 'a gara finita' : '',
   ].filter(Boolean).join(' · ');
-  if (c.gara && !scelte.some((g) => g.id === c.gara)) scelte.unshift({ id: c.gara, nome: 'Gara scelta prima (non più in elenco)', dal: '' });
+  for (const id of giaScelte) {
+    if (!scelte.some((g) => g.id === id)) scelte.unshift({ id, nome: 'Gara scelta prima (non più in elenco)', dal: '' });
+  }
   let tabelleNuove = null;
   disegna(pagina('brema', `
     <p class="intro">Coppa Brema (edizione in corso; per ora le gare del Lazio). Il banner in Home e la sezione si vedono solo quando è accesa; il controllore aggiorna banner e classifica entro 5 minuti da ogni modifica. La classifica si ricalcola da sola quando arrivano risultati nuovi.</p>
@@ -1014,13 +1018,16 @@ async function brema() {
       <label class="campo">Nome nel banner
         <input name="nome" maxlength="60" value="${esc(c.nome)}">
       </label>
-      <label class="campo">Gara della Brema
-        <select name="gara">
-          <option value="">— scegli —</option>
-          ${regioni.map((r) => `<optgroup label="${esc(r)}">${scelte.filter((g) => regioneDi(g) === r)
-    .map((g) => `<option value="${esc(g.id)}" ${c.gara === g.id ? 'selected' : ''}>${esc(etichetta(g))}</option>`).join('')}</optgroup>`).join('')}
-        </select>
-      </label>
+      <fieldset class="campo">
+        <legend>Gare della Brema</legend>
+        <p class="nota">Scegli tutte le gare della Brema (nel Lazio la diretta ne fa una per giorno): la classifica le mette insieme. In cima quelle che sembrano della Brema.</p>
+        <div class="scelta-gare">
+          ${regioni.map((r) => `<p class="scelta-gare-regione">${esc(r)}</p>${scelte.filter((g) => regioneDi(g) === r)
+    .map((g) => `<label class="campo-scelta"><input type="checkbox" name="gare" value="${esc(g.id)}" ${giaScelte.has(g.id) ? 'checked' : ''}>
+            <span>${esc(etichetta(g))}${eBrema(g) ? ' <span class="etichetta-brema">Brema</span>' : ''}</span></label>`).join('')}`).join('')}
+        </div>
+        <p class="nota" data-gare-conto></p>
+      </fieldset>
       <label class="campo">Visibile fino al (compreso; vuoto = finché è accesa)
         <input type="date" name="fino" value="${esc(c.fino ?? '')}">
       </label>
@@ -1041,6 +1048,16 @@ async function brema() {
       </div>
     </form>`), (el) => {
     const f = el.querySelector('[data-brema]');
+    const gareSpuntate = () => [...f.querySelectorAll('input[name="gare"]:checked')].map((x) => x.value);
+    const conto = () => {
+      const ids = gareSpuntate();
+      const sedi = ids.reduce((t, id) => t + Math.max(1, scelte.find((g) => g.id === id)?.sedi?.length ?? 1), 0);
+      el.querySelector('[data-gare-conto]').textContent = ids.length
+        ? `Scelte: ${ids.length} ${ids.length === 1 ? 'gara' : 'gare'} · ${sedi} ${sedi === 1 ? 'concentramento' : 'concentramenti'}.`
+        : 'Nessuna gara scelta.';
+    };
+    f.addEventListener('change', (e) => { if (e.target.name === 'gare') conto(); });
+    conto();
     el.querySelector('[data-esempio]').addEventListener('click', () => scaricaJson('tabelle-coppa-brema-esempio.json', ESEMPIO_TABELLE));
     el.querySelector('[data-file]').addEventListener('change', async (e) => {
       const file = e.target.files?.[0];
@@ -1061,13 +1078,15 @@ async function brema() {
       const campi = {
         attiva: f.attiva.checked,
         nome: f.nome.value.trim() || 'Coppa Brema',
-        gara: f.gara.value,
+        gare: gareSpuntate(),
+        // (la prima anche come "gara", per il controllore di prima)
+        gara: gareSpuntate()[0] ?? '',
         fino: f.fino.value,
         ...(tabelleNuove ? { tabelle: tabelleNuove } : {}),
         ...extra,
       };
-      if (campi.attiva && (!campi.gara || !(tabelleNuove || c.tabelle))) {
-        mostraErrore(f, new Error('Per accenderla servono la gara e le tabelle.'));
+      if (campi.attiva && (!campi.gare.length || !(tabelleNuove || c.tabelle))) {
+        mostraErrore(f, new Error('Per accenderla servono le gare e le tabelle.'));
         return;
       }
       try {

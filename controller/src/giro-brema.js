@@ -1,15 +1,17 @@
 // Coppa Brema: classifiche calcolate dal controllore e salvate in un solo documento (brema/classifica), che
-// l'app legge una volta. Si ricalcola solo quando la gara della Brema è stata aggiornata in questo giro, quando
-// l'admin cambia tabelle o impostazioni, o quando lo chiede ("Ricalcola"). Costo: 1 lettura a giro (config) e,
-// per ogni ricalcolo, i documenti della gara (una lettura per categoria e concentramento) più 1 scrittura.
-import { leggiTabelle, calcolaBrema, documentoBrema } from './brema.js';
+// l'app legge una volta. Si ricalcola solo quando una delle gare della Brema è stata aggiornata in questo giro,
+// quando l'admin cambia tabelle o impostazioni, o quando lo chiede ("Ricalcola"). Le gare possono essere più di
+// una (nel Lazio 2026 la diretta ne fa una per giorno): la classifica le mette insieme. Costo: 1 lettura a giro
+// (config) e, per ogni ricalcolo, i documenti delle gare (una lettura per categoria e concentramento) più
+// 1 scrittura.
+import { leggiTabelle, calcolaBrema, documentoBrema, gareScelte } from './brema.js';
 import { comeData } from './firestore.js';
 
 /** Cosa mostra il banner in Home (null = spento). */
 export function bannerBrema(config, oggi) {
-  if (!config?.attiva || !config.gara) return null;
+  if (!config?.attiva || !gareScelte(config).length) return null;
   if (config.fino && oggi > config.fino) return null;
-  return { nome: config.nome || 'Coppa Brema', gara: config.gara, ...(config.fino ? { fino: config.fino } : {}) };
+  return { nome: config.nome || 'Coppa Brema', ...(config.fino ? { fino: config.fino } : {}) };
 }
 
 /** Righe per il calcolo dai documenti delle categorie di una gara (diretta o tutta Italia). */
@@ -65,28 +67,33 @@ export async function aggiornaBrema({
   }
 
   // 2. Classifica: solo se serve.
-  if (!config.gara || !config.tabelle) return esito;
+  const ids = gareScelte(config);
+  if (!ids.length || !config.tabelle) return esito;
   const versione = String(config.versione ?? '');
   // (anche quando cambiano gli atleti nascosti: spariscono anche dalla Brema, accesa o spenta)
-  const serve = toccate.includes(config.gara) || config.calcolato !== versione || (config.firmaNascosti ?? '') !== firmaNascosti;
+  const serve = ids.some((id) => toccate.includes(id)) || config.calcolato !== versione || (config.firmaNascosti ?? '') !== firmaNascosti;
   if (!serve) return esito;
   const { tabelle, errori } = leggiTabelle(config.tabelle);
   if (!tabelle) {
     log(`Brema: tabelle non valide (${errori.length} errori).`);
     return esito;
   }
-  const [gara, docs] = await Promise.all([
-    db.leggi(`gare/${config.gara}`),
-    db.elenca(`gare/${config.gara}/categorie`),
-  ]);
-  if (!gara) {
-    log('Brema: la gara scelta in Admin non c\'è (ancora).');
-    return esito;
-  }
+  const lette = await Promise.all(ids.map(async (id) => {
+    const [gara, docs] = await Promise.all([db.leggi(`gare/${id}`), db.elenca(`gare/${id}/categorie`)]);
+    return { id, gara, docs };
+  }));
+  const trovate = lette.filter((x) => x.gara).sort((a, b) => (a.gara.dal ?? '').localeCompare(b.gara.dal ?? ''));
+  if (trovate.length < ids.length) log(`Brema: ${ids.length - trovate.length} gare su ${ids.length} scelte in Admin non ci sono (ancora).`);
+  if (!trovate.length) return esito;
+  const docs = trovate.flatMap((x) => x.docs);
   const righe = nascondi(righeDaDocumenti(docs), eNascosto);
   const calcolo = calcolaBrema({ righe, tabelle });
   const doc = documentoBrema({
-    calcolo, gara: config.gara, sedi: gara.sedi ?? [], nome: config.nome || gara.nome, adesso: comeData(adesso), tabelle,
+    calcolo,
+    gare: trovate.map((x) => ({ id: x.id, dal: x.gara.dal ?? '', sedi: x.gara.sedi ?? [] })),
+    nome: config.nome || trovate[0].gara.nome,
+    adesso: comeData(adesso),
+    tabelle,
   });
   await db.scrivi('brema/classifica', {
     ...doc, versione, tabelleNome: tabelle.nome, soglia: tabelle.soglia,
@@ -96,6 +103,6 @@ export async function aggiornaBrema({
   }
   esito.prestazioni = calcolo.prestazioni.length;
   esito.squadre = calcolo.squadre.M.length + calcolo.squadre.F.length;
-  log(`Brema: ${esito.prestazioni} prestazioni, ${esito.squadre} squadre (${docs.length} documenti letti).`);
+  log(`Brema: ${trovate.length} gare, ${esito.prestazioni} prestazioni, ${esito.squadre} squadre (${docs.length + trovate.length} documenti letti).`);
   return esito;
 }

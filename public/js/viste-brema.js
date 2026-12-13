@@ -8,7 +8,7 @@
 import {
   esc, barraTop, tabBar, disegna, caricamento, paginaErrore, percorso, parametriHash, api, stato, memoria, pocoMovimento, eNascosto, piede,
 } from './nucleo.js';
-import { tempo } from './formato.js';
+import { tempo, giorno } from './formato.js';
 import {
   leggiPrestazioni, classificaAtleti, posizioniSquadre, conPosizioni, nomeGaraBrema, PROGRAMMA, puntiTabella, GARE_MINIME,
 } from './brema.js';
@@ -357,15 +357,20 @@ async function concentramenti() {
   const doc = await carica('concentramenti');
   if (!qui('concentramenti') || !doc) return;
   const ps = leggiPrestazioni(doc);
-  const sedi = doc.sedi?.length ? doc.sedi : [...new Set(ps.map((p) => p.sede))];
+  // Le gare della Brema possono essere più di una (una per giorno): ogni concentramento porta alla sua gara;
+  // il concentramento si sceglie nella pagina della gara solo se quella gara ne ha più di uno.
+  const gare = doc.gare?.length ? doc.gare
+    : [{ id: doc.gara, dal: '', sedi: doc.sedi?.length ? doc.sedi : [...new Set(ps.map((p) => p.sede))] }];
+  const voci = gare.flatMap((g) => (g.sedi ?? []).map((s) => ({ s, g })));
+  const piuGiorni = new Set(gare.map((g) => g.dal)).size > 1;
   disegna(`
     ${barraTop({ indietro: true })}
     <main class="pagina pagina-brema">
       ${testa(doc, 'Concentramenti')}
-      <ul class="brema-sedi">${sedi.map((s) => {
+      <ul class="brema-sedi">${voci.map(({ s, g }) => {
     const sq = new Set(ps.filter((p) => p.sede === s).map((p) => p.s)).size;
-    return `<li><a href="#/gara/${encodeURIComponent(doc.gara)}${sedi.length > 1 ? `?z=${encodeURIComponent(s)}` : ''}">
-        <b>${esc(s)}</b><small>${sq} società · batterie, classifiche e parziali</small><span aria-hidden="true">›</span></a>
+    return `<li><a href="#/gara/${encodeURIComponent(g.id)}${g.sedi.length > 1 ? `?z=${encodeURIComponent(s)}` : ''}">
+        <b>${esc(s)}</b><small>${esc([piuGiorni && g.dal ? giorno(g.dal) : '', `${sq} società`, 'batterie, classifiche e parziali'].filter(Boolean).join(' · '))}</small><span aria-hidden="true">›</span></a>
         <a class="brema-sede-classifica" href="#/brema/squadre?z=${encodeURIComponent(s)}">Classifica (non ufficiale) di questo concentramento</a></li>`;
   }).join('')}</ul>
       <p class="brema-arrivo">${svgStivale('stivale-mini')}<span>${esc(IN_ARRIVO)}</span></p>
