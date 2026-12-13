@@ -27,6 +27,7 @@ import {
   caricaPrivato, pulisciNascosti, eNascosto, NASCOSTI,
 } from './nascosti.js';
 import { giroRecord } from './record.js';
+import { aggiornaBrema, bannerBrema } from './giro-brema.js';
 import { tutela } from './tutela.js';
 import { avvisiConsumi, avvisaAdmin } from './allarmi.js';
 import { aggiornaRiassunti } from './italia.js';
@@ -349,13 +350,19 @@ async function principale() {
   }
 
   // 2. Gare in diretta (un problema qui non deve fermare gli avvisi, e viceversa).
+  // Coppa Brema: impostazioni dell'admin (1 lettura a giro), banner nell'elenco delle gare e classifica.
+  const configBrema = await db.leggi('config/brema').catch(() => null);
+  let toccate = [];
   try {
     const esito = await aggiornaGare({
       db, rtdb, fonti, scarica, invio, sito, adesso,
       puoScrivere: () => giaScritte + db.conta.scritture < TETTO_SCRITTURE,
+      brema: bannerBrema(configBrema, oggiRoma(adesso)),
     });
     if (esito.staffette?.length) await salvaStaffette({ db, rtdb, staffette: esito.staffette });
     delete esito.staffette;
+    toccate = esito.toccate ?? [];
+    delete esito.toccate;
     if (!esito.saltato) console.log(`Gare: ${JSON.stringify(esito)}`);
     // Quando succede qualcosa, un riassunto compare anche tra le annotazioni della corsa.
     if (process.env.GITHUB_ACTIONS && (esito.gare || esito.nuoviTempi)) {
@@ -365,6 +372,15 @@ async function principale() {
     }
   } catch (e) {
     console.log(`::warning title=Gare::${String(e.message).slice(0, 500)}`);
+  }
+
+  try {
+    const esito = await aggiornaBrema({
+      db, config: configBrema, toccate, adesso, oggi: oggiRoma(adesso),
+    });
+    if (esito.prestazioni !== undefined || esito.banner) console.log(`Brema: ${JSON.stringify(esito)}`);
+  } catch (e) {
+    console.log(`::warning title=Brema::${String(e.message).slice(0, 300)}`);
   }
 
   // Record (sezione Record): liste ufficiali ogni 6 ore, dagli indirizzi del secret FONTI_RECORD.

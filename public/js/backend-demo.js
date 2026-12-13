@@ -3,6 +3,9 @@ import { DEMO } from './demo-dati.js';
 import { impronta } from './impronta.js';
 import { riassuntoSquadra } from './dati-italia.js';
 import { indiceStagione } from './indice-cloro.js';
+import {
+  calcolaBrema, documentoBrema, leggiTabelle, ESEMPIO_TABELLE, PROGRAMMA,
+} from './brema.js';
 const ora = Date.now();
 const fa = (ore) => new Date(ora - ore * 3_600_000);
 const U = 'https://www.esempio.it/wp-content/uploads/2026';
@@ -125,6 +128,59 @@ const limiti = [{
 /** Riferimenti inventati del nuovo Indice Cloro per l'anteprima: bonus età che cala fino ai 19 anni, nessun'altra correzione. */
 // Record di esempio (nomi inventati): un record italiano di un atleta di Cloro (con l'etichetta sulla sua scheda),
 // record stranieri senza scheda, un atleta nascosto e una staffetta.
+// Coppa Brema di esempio: 3 concentramenti, 12 squadre inventate, tempi a caso ma verosimili.
+let bremaDemoCache = null;
+function bremaDemo() {
+  if (bremaDemoCache) return bremaDemoCache;
+  let seme = 7;
+  const caso = () => { seme = (seme * 16807) % 2147483647; return (seme - 1) / 2147483646; };
+  const sedi = ['Piscina dei Pini', 'Centro Nuoto Lago', 'Stadio del Nuoto Sud'];
+  const squadre = ['Aquila Nuoto', 'Onda Verde', 'Tritone Sport', 'Corallo Nuoto', 'Marea Club', 'Gabbiano Nuoto',
+    'Nereide Sport', 'Scoglio Azzurro', 'Laguna Nuoto', 'Riva Blu', 'Flutti Club', 'Delta Nuoto'];
+  const nomi = { M: ['Luca', 'Marco', 'Paolo', 'Andrea', 'Simone', 'Davide', 'Matteo', 'Pietro', 'Tommaso', 'Elia'], F: ['Giulia', 'Sara', 'Marta', 'Chiara', 'Elena', 'Sofia', 'Irene', 'Alice', 'Bianca', 'Nora'] };
+  const cognomi = ['Bianchi', 'Ferri', 'Galli', 'Conti', 'Moretti', 'Serra', 'Fontana', 'Gatti', 'Leoni', 'Riva', 'Sala', 'Testa'];
+  const base = {
+    '50SL': 24, '100SL': 53, '200SL': 116, '400SL': 245, '800SL': 520, '1500SL': 980, '100DO': 60, '200DO': 130, '100RA': 67, '200RA': 146,
+    '100FA': 58, '200FA': 132, '200MI': 132, '400MI': 280, '4x100MI': 240, '4x100SL': 215,
+  };
+  const righe = [];
+  squadre.forEach((s, i) => {
+    const sede = sedi[i % 3];
+    const forza = 1 + i * 0.012;
+    for (const sx of ['M', 'F']) {
+      const quanti = 7 + (i % 4);
+      const atleti = Array.from({ length: quanti }, (_, j) => ({
+        n: `${nomi[sx][(i + j) % 10]} ${cognomi[(i * 3 + j) % 12]}`, y: 2004 + ((i + j) % 10), k: `demo-${s}-${sx}-${j}`.toLowerCase().replace(/\s+/g, '-'),
+      }));
+      const individuali = PROGRAMMA[sx].filter((c) => !c.includes('x'));
+      individuali.forEach((c, g) => {
+        const a = atleti[g % atleti.length];
+        const t = Math.round(base[c] * (sx === 'F' ? 1.1 : 1) * forza * (1 + caso() * 0.12) * 1000 / 10) * 10;
+        const x = caso() < 0.03 ? 'Squalificato' : null;
+        righe.push({ sede, sx, c, staffetta: false, t: x ? null : t, x, k: a.k, n: a.n, s, y: a.y, cat: a.y >= 2012 ? 'Esordienti A' : 'Assoluti' });
+      });
+      for (const c of ['4x100MI', '4x100SL']) {
+        const t = Math.round(base[c] * (sx === 'F' ? 1.1 : 1) * forza * (1 + caso() * 0.08) * 100) * 10;
+        righe.push({ sede, sx, c, staffetta: true, t, x: null, k: null, n: s, s, y: null, cat: 'Assoluti' });
+      }
+    }
+  });
+  const { tabelle } = leggiTabelle(ESEMPIO_TABELLE);
+  const calcolo = calcolaBrema({ righe, tabelle });
+  bremaDemoCache = {
+    ...documentoBrema({
+      calcolo, gara: 'lbrema-demo', sedi, nome: 'Coppa Brema 2026 · Lazio', adesso: new Date(ora - 12 * 60_000), tabelle,
+    }),
+    esordienti: 'senza-posizione',
+    tabelleNome: tabelle.nome,
+    soglia: tabelle.soglia,
+  };
+  return bremaDemoCache;
+}
+let configBremaDemo = {
+  attiva: true, gara: 'lbrema-demo', nome: 'Coppa Brema 2026 · Lazio', fino: '', esordienti: 'senza-posizione', tabelle: JSON.stringify(ESEMPIO_TABELLE),
+};
+
 function recordDemo() {
   const oggiIso = new Date().toISOString().slice(0, 10);
   const fa5 = new Date(Date.now() - 20 * 86_400_000).toISOString().slice(0, 10);
@@ -503,6 +559,10 @@ export function creaBackendDemo() {
     async salvaObiettivi(uid, obiettivi) { await pausa(); profilo.obiettivi = obiettivi; },
     async salvaLimitiSeguiti(uid, l) { await pausa(); profilo.limiti = l; },
     async leggiCategorie() { await pausa(40); return null; },
+    bannerBrema: () => (configBremaDemo.attiva ? { nome: configBremaDemo.nome, gara: configBremaDemo.gara } : null),
+    async leggiBrema() { await pausa(120); return bremaDemo(); },
+    async leggiConfigBrema() { await pausa(60); return { ...configBremaDemo }; },
+    async salvaConfigBrema(campi) { await pausa(); configBremaDemo = { ...configBremaDemo, ...campi, versione: String(Date.now()) }; },
     async salvaCategorie() { await pausa(); },
     async segui(uid, k) { await pausa(); profilo.seguiti = [...new Set([...(profilo.seguiti ?? []), k])]; },
     async smettiDiSeguire(uid, k) { await pausa(); profilo.seguiti = (profilo.seguiti ?? []).filter((x) => x !== k); },

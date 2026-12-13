@@ -153,6 +153,7 @@ export async function creaBackendFirebase(config, { conAccesso = false } = {}) {
   A.getRedirectResult(auth).catch((e) => { erroreRedirect = messaggioErrore(e); });
 
   const comeData = (v) => (v?.toDate ? v.toDate() : v ? new Date(v) : null);
+  let bannerBrema = null;
   const postDaDoc = (snap) => postDaDati(snap.data(), snap.id);
   function postDaDati(p, id) {
     return {
@@ -418,7 +419,11 @@ export async function creaBackendFirebase(config, { conAccesso = false } = {}) {
         const perId = new Map([...ultimi.italia, ...ultimi.diretta].map((g) => [g.id, g]));
         return [...perId.values()].sort((a, b) => (b.dal ?? '').localeCompare(a.dal ?? '') || a.nome.localeCompare(b.nome));
       };
-      const leggiElenco = (id, chiave) => leggiVeloce(F.doc(db, 'meta', id), (s) => s.data().gare ?? [], (nuovo) => {
+      const leggiElenco = (id, chiave) => leggiVeloce(F.doc(db, 'meta', id), (s) => {
+        // Il banner della Coppa Brema viaggia con l'elenco delle gare in diretta (nessuna lettura in più).
+        if (id === 'gare-diretta') bannerBrema = s.data().brema ?? null;
+        return s.data().gare ?? [];
+      }, (nuovo) => {
         ultimi[chiave] = nuovo ?? [];
         fresco?.(unisci());
       }).catch(() => []);
@@ -860,6 +865,17 @@ export async function creaBackendFirebase(config, { conAccesso = false } = {}) {
     })) ?? { r: [], attesa: [] }),
 
     leggiCategorie: () => avvolgi(async () => (await leggiVeloce(F.doc(db, 'config', 'categorie'), (s) => s.data().regole ?? null)) ?? null),
+
+    /** Coppa Brema: banner (dall'elenco delle gare), classifica (un documento), impostazioni dell'admin. */
+    bannerBrema: () => bannerBrema,
+    leggiBrema: (fresco) => avvolgi(() => leggiVeloce(F.doc(db, 'brema', 'classifica'), (s) => ({ ...s.data(), aggiornato: comeData(s.data().aggiornato) }), fresco)),
+    leggiConfigBrema: () => avvolgi(async () => {
+      const snap = await F.getDocFromServer(F.doc(db, 'config', 'brema'));
+      return snap.exists() ? snap.data() : null;
+    }),
+    salvaConfigBrema: (campi) => avvolgi(() => F.setDoc(F.doc(db, 'config', 'brema'), {
+      ...campi, versione: String(Date.now()), aggiornato: F.serverTimestamp(),
+    }, { merge: true })),
 
     salvaCategorie: (regole) => avvolgi(() => F.setDoc(F.doc(db, 'config', 'categorie'), { regole, aggiornato: F.serverTimestamp() })),
 

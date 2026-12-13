@@ -561,6 +561,7 @@ function gareDaRicalcolare(stato) {
 
 export async function aggiornaGare({
   db, rtdb = null, fonti, scarica, invio, sito, adesso = new Date().toISOString(), log = console.log, puoScrivere = () => true,
+  brema = null,
 }) {
   if (!fonti?.live || !fonti?.liveGara) {
     log('Gare in diretta: fonte non configurata, salto.');
@@ -833,7 +834,8 @@ export async function aggiornaGare({
       }))
       .filter((x) => x.conta > 0)
       .sort((a, b) => b.dal.localeCompare(a.dal) || a.nome.localeCompare(b.nome));
-    scritture.push({ percorso: 'meta/gare-diretta', dati: { gare: elenco, aggiornato: comeData(adesso) } });
+    // (con il banner della Coppa Brema, se acceso in Admin: l'app lo trova nell'elenco che legge già)
+    scritture.push({ percorso: 'meta/gare-diretta', dati: { gare: elenco, brema, aggiornato: comeData(adesso) } });
   }
 
   // Scritture "semplici" (documenti interi).
@@ -891,6 +893,7 @@ export async function aggiornaGare({
   }
   return {
     sedi: daLeggere.length, gare: garaToccata.size, atleti: tuttiAtleti.size, nuoviTempi: nuoviTempi.length, ...conteggi, staffette,
+    toccate: [...garaToccata],
   };
 }
 

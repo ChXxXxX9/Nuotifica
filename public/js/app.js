@@ -31,6 +31,7 @@ import { vistaSquadre, vistaSquadra } from './viste-squadre.js';
 import { PAGINE_LEGALI, vistaTestoLegale } from './testi-legali.js';
 import { vistaRichiesta } from './viste-privacy.js';
 import { vistaRecord, recordNuovi } from './viste-record.js';
+import { bannerBrema } from './banner-brema.js';
 import { leggiRecord } from './etichette-limiti.js';
 
 const DATA_TRASLOCO = Date.parse('2026-11-16T00:00:00+01:00');
@@ -870,6 +871,7 @@ async function vistaPerTe() {
           <p><strong>Cloro è in versione beta.</strong> Stai usando un accesso anticipato: l'app è ancora in prova, quindi puoi trovare qualche errore, e pagine e funzioni possono cambiare spesso e in fretta, con aggiornamenti frequenti. Se qualcosa non torna, scrivici da <a href="#/consigli">Consigli</a>.</p>
           <button class="tasto-icona tasto-chiudi" data-chiudi-beta aria-label="Chiudi l'avviso">×</button>
         </div>` : ''}
+      ${bannerBrema(stato.brema)}
       ${sezioneGare()}
       ${sezioneSeguiti()}
       ${sezioneSezioni()}
@@ -920,7 +922,8 @@ async function vistaPerTe() {
   const esiti = await Promise.allSettled([
     api.leggiAvvisi(p.settori ?? [], (nuovi) => { stato.posts = nuovi; aggiorna(); }).then((x) => { stato.posts = x; aggiorna(); }),
     api.leggiStato((nuovo) => { stato.statoSito = nuovo; aggiorna(); }).then((x) => { stato.statoSito = x; aggiorna(); }),
-    conCache('gare', (fresco) => api.leggiGare(fresco), { durata: 30_000 }).then((x) => { stato.gare = x; aggiorna(); }),
+    conCache('gare', (fresco) => api.leggiGare(fresco), { durata: 30_000 })
+      .then(async (x) => { stato.gare = x; stato.brema = await api.bannerBrema().catch(() => null); aggiorna(); }),
     ...(seguitiSubito ? [seguiti()] : []),
   ]);
   salvaCopia();
@@ -1147,6 +1150,11 @@ async function mostra() {
   if (p === 'squadre') return vistaSquadre(new URLSearchParams(location.hash.split('?')[1] ?? '').get('q') ?? '');
   if (p === 'limiti') return vistaLimiti();
   if (p === 'record') return vistaRecord();
+  // Coppa Brema: la sezione si scarica solo quando si apre.
+  if ((m = p.match(/^brema(?:\/(\w+))?$/))) {
+    const sotto = m[1] ?? '';
+    return import('./viste-brema.js').then((x) => x.vistaBrema(sotto)).catch((err) => paginaErrore(err, { tab: '' }));
+  }
   if ((m = p.match(/^limiti\/(.+)$/))) return vistaLimite(decodeURIComponent(m[1]));
   if (p === 'quanto-vale') return vistaQuantoVale();
   if ((m = p.match(/^squadra\/(.+)$/))) return vistaSquadra(decodeURIComponent(m[1]));

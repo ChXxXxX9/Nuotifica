@@ -12,6 +12,7 @@ import {
 } from './categorie.js';
 import { leggiFileLimiti, leggiTabellaLimiti, righeDaTesto, modelloCsv } from './tabella-limiti.js';
 import { COLORI_ETICHETTA, htmlEtichetta } from './etichette-limiti.js';
+import { leggiTabelle, ESEMPIO_TABELLE } from './brema.js';
 import { GARE, leggiTempo } from './viste-classifiche.js';
 import { cerca, cercaSquadre } from './viste-atleti.js';
 import { eAdmin } from './viste-consigli.js';
@@ -20,7 +21,7 @@ import { comprimiFoto } from './viste-privacy.js';
 const SEZIONI = [
   ['panoramica', 'Panoramica'], ['consigli', 'Consigli'], ['annunci', 'Annunci'], ['limiti', 'Tempi limite'],
   ['categorie', 'Categorie'], ['richieste', 'Richieste'], ['segnali', 'Segnali'], ['inattivi', 'Inattivi'], ['nascosti', 'Atleti nascosti'], ['utenti', 'Utenti'],
-  ['dati', 'Dati'],
+  ['dati', 'Dati'], ['brema', 'Coppa Brema'],
 ];
 const NOME_TIPO = {
   idea: 'Idea', problema: 'Problema', altro: 'Altro', errore: 'Errore nei dati',
@@ -55,7 +56,7 @@ export async function vistaAdmin() {
   stato.admin = true;
   const sez = parametriHash().get('sez') ?? 'panoramica';
   const vista = {
-    panoramica, consigli, annunci, limiti, categorie, richieste, segnali, inattivi, nascosti, utenti, dati,
+    panoramica, consigli, annunci, limiti, categorie, richieste, segnali, inattivi, nascosti, utenti, dati, brema,
   }[sez] ?? panoramica;
   try {
     await vista();
@@ -963,6 +964,113 @@ async function inattivi() {
         avviso(err.message, 'errore');
       }
     }));
+  }, { classeBody: 'senza-tab' });
+}
+
+/* ---------- Coppa Brema ---------- */
+
+// config/brema: acceso/spento, gara, nome, fino a quando si vede, Esordienti, tabelle (JSON come caricato).
+// Il controllore, entro un giro (5 minuti), mette il banner in Home e ricalcola la classifica.
+async function brema() {
+  caricamento('Carico la Coppa Brema…');
+  const [config, gare] = await Promise.all([
+    api.leggiConfigBrema().catch(() => null),
+    conCache('gare', (fresco) => api.leggiGare(fresco), { durata: 30_000 }).catch(() => []),
+  ]);
+  if (!qui()) return;
+  const c = {
+    attiva: false, gara: '', nome: 'Coppa Brema', fino: '', esordienti: 'senza-posizione', tabelle: '', ...(config ?? {}),
+  };
+  const lette = c.tabelle ? leggiTabelle(c.tabelle) : null;
+  // Prima le gare con "Brema" nel nome (la gara si riconosce così), poi le altre del Lazio.
+  const scelte = [...(gare ?? [])].sort((a, b) => Number(/brema/i.test(b.nome)) - Number(/brema/i.test(a.nome)) || (b.dal ?? '').localeCompare(a.dal ?? ''))
+    .slice(0, 40);
+  if (c.gara && !scelte.some((g) => g.id === c.gara)) scelte.unshift({ id: c.gara, nome: c.gara, dal: '' });
+  let tabelleNuove = null;
+  disegna(pagina('brema', `
+    <p class="intro">Coppa Brema del Lazio (edizione in corso). Il banner in Home e la sezione si vedono solo quando è accesa; il controllore aggiorna banner e classifica entro 5 minuti da ogni modifica. La classifica si ricalcola da sola quando arrivano risultati nuovi.</p>
+    <div class="riquadro-stato ${c.attiva ? 'ok' : ''}" style="margin:8px 0 14px">
+      <b>${c.attiva ? 'Accesa' : 'Spenta'}</b>
+      <span>${c.attiva ? 'Il banner è in Home per chi ha fatto l\'accesso.' : 'Nessuno vede la sezione (tu sì, dall\'anteprima).'}</span>
+    </div>
+    <form class="modulo" novalidate style="max-width:620px" data-brema>
+      <label class="campo campo-scelta"><input type="checkbox" name="attiva" ${c.attiva ? 'checked' : ''}> Sezione accesa (banner in Home)</label>
+      <label class="campo">Nome nel banner
+        <input name="nome" maxlength="60" value="${esc(c.nome)}">
+      </label>
+      <label class="campo">Gara della Brema
+        <select name="gara">
+          <option value="">— scegli —</option>
+          ${scelte.map((g) => `<option value="${esc(g.id)}" ${c.gara === g.id ? 'selected' : ''}>${esc(`${g.dal ? `${g.dal} · ` : ''}${g.nome}`)}</option>`).join('')}
+        </select>
+      </label>
+      <label class="campo">Visibile fino al (compreso; vuoto = finché è accesa)
+        <input type="date" name="fino" value="${esc(c.fino ?? '')}">
+      </label>
+      <label class="campo">Esordienti nella classifica atleti (da decidere con la Legale)
+        <select name="esordienti">
+          <option value="senza-posizione" ${c.esordienti === 'senza-posizione' ? 'selected' : ''}>In fondo, senza posizione</option>
+          <option value="posizione" ${c.esordienti === 'posizione' ? 'selected' : ''}>Con la posizione, come gli altri</option>
+          <option value="esclusi" ${c.esordienti === 'esclusi' ? 'selected' : ''}>Non compaiono</option>
+        </select>
+      </label>
+      <fieldset class="campo">
+        <legend>Tabelle di punteggio</legend>
+        <p class="nota" data-tabelle-stato>${lette?.tabelle ? `Caricate: ${esc(lette.tabelle.nome)} (soglia ${lette.tabelle.soglia}).${lette.errori.length ? ` Attenzione: ${esc(lette.errori.slice(0, 3).join(' '))}` : ''}` : 'Nessuna tabella caricata.'}</p>
+        <div class="azioni-riga" style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="bottone bottone-secondario bottone-piccolo" data-esempio>Scarica il file di esempio</button>
+          <label class="bottone bottone-piccolo">Carica il JSON<input type="file" accept=".json,application/json" data-file hidden></label>
+        </div>
+        <p class="nota">Per ogni settore (M, F) e per ognuna delle 15 gare: <code>"tabella": [[tempo, punti], …]</code> (con quel tempo o meno si prendono quei punti) oppure <code>{ "base": tempo }</code> (punti = 1000 × (base/tempo)³). Tempi come "1:02.35". Il file di esempio ha numeri inventati: va sostituito con le tabelle della federazione.</p>
+      </fieldset>
+      <p class="errore" data-errore hidden></p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="bottone" type="submit">Salva</button>
+        <button class="bottone bottone-secondario" type="button" data-ricalcola>Ricalcola adesso</button>
+        <a class="bottone bottone-secondario" href="#/brema">Apri la sezione (anteprima)</a>
+      </div>
+    </form>`), (el) => {
+    const f = el.querySelector('[data-brema]');
+    el.querySelector('[data-esempio]').addEventListener('click', () => scaricaJson('tabelle-coppa-brema-esempio.json', ESEMPIO_TABELLE));
+    el.querySelector('[data-file]').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const testo = await file.text();
+      const { tabelle, errori } = leggiTabelle(testo);
+      const box = el.querySelector('[data-tabelle-stato]');
+      // Si salvano solo tabelle complete e senza errori: una gara senza tabella darebbe 0 punti a tutti.
+      if (!tabelle || errori.length) {
+        tabelleNuove = null;
+        box.textContent = `File non salvato: ${errori.slice(0, 4).join(' ')}`;
+        return;
+      }
+      tabelleNuove = testo;
+      box.textContent = `Pronte da salvare: ${tabelle.nome} (soglia ${tabelle.soglia}). Tutte le 30 gare ci sono: tocca Salva.`;
+    });
+    const salva = async (bottone, extra = {}) => {
+      const campi = {
+        attiva: f.attiva.checked,
+        nome: f.nome.value.trim() || 'Coppa Brema',
+        gara: f.gara.value,
+        fino: f.fino.value,
+        esordienti: f.esordienti.value,
+        ...(tabelleNuove ? { tabelle: tabelleNuove } : {}),
+        ...extra,
+      };
+      if (campi.attiva && (!campi.gara || !(tabelleNuove || c.tabelle))) {
+        mostraErrore(f, new Error('Per accenderla servono la gara e le tabelle.'));
+        return;
+      }
+      try {
+        await conAttesa(bottone, () => api.salvaConfigBrema(campi));
+        avviso('Salvato: il controllore aggiorna banner e classifica entro 5 minuti.');
+        brema();
+      } catch (err) {
+        mostraErrore(f, err);
+      }
+    };
+    f.addEventListener('submit', (e) => { e.preventDefault(); salva(f.querySelector('button[type="submit"]')); });
+    el.querySelector('[data-ricalcola]').addEventListener('click', (e) => salva(e.currentTarget));
   }, { classeBody: 'senza-tab' });
 }
 

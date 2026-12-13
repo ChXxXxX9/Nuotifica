@@ -180,6 +180,13 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Coppa Brema: classifica calcolata dal controllore (la legge chi ha fatto l'accesso). Le impostazioni e le
+    // tabelle stanno in config/brema (le scrive solo l'admin).
+    match /brema/{doc} {
+      allow read: if registrato();
+      allow write: if false;
+    }
+
     // Sezione Record: record in vigore e tempi da record in attesa (li scrive solo il controllore).
     match /record/{doc} {
       allow read: if registrato();

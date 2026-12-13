@@ -139,6 +139,20 @@ test('record: li legge solo chi ha fatto l\'accesso, nessuno li scrive dall\'app
   await assertFails(setDoc(doc(capo, 'record/attuali'), { r: [] }));
 });
 
+test('Coppa Brema: classifica letta da chi ha fatto l\'accesso, impostazioni scritte solo dall\'admin', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'brema/classifica'), { p: [], squadre: { M: [], F: [] } });
+  });
+  const anna = env.authenticatedContext('anna').firestore();
+  await assertSucceeds(getDoc(doc(anna, 'brema/classifica')));
+  await assertFails(setDoc(doc(anna, 'brema/classifica'), { p: [] }));
+  await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'brema/classifica')));
+  await assertFails(setDoc(doc(anna, 'config/brema'), { attiva: true }));
+  const capo = env.authenticatedContext('capo').firestore();
+  await assertSucceeds(setDoc(doc(capo, 'config/brema'), { attiva: false, tabelle: '{}', versione: '1' }));
+  await assertFails(setDoc(doc(capo, 'brema/classifica'), { p: [] }));
+});
+
 test('richiesta privacy via REST (come l\'app)', async () => {
   const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
   const ora = Math.floor(Date.now() / 1000);

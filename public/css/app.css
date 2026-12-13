@@ -1827,3 +1827,117 @@ dialog.foglio-info::backdrop { background: rgba(0, 0, 0, 0.55); }
 .tessera-sezione.con-novita { border-color: var(--cloro-testo); }
 .tessera-sezione.con-novita small { color: var(--cloro-testo); }
 .titolo-risultati { margin: 16px 2px 8px; color: var(--tenue); font-size: 12px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; }
+
+/* ---------- Coppa Brema (prima versione: grafica da decidere con Christian) ---------- */
+.banner-brema {
+  position: relative; overflow: hidden; display: flex; align-items: center; gap: 12px;
+  margin: 4px 0 18px; padding: 16px 16px 16px 18px; border-radius: var(--r-l, 20px);
+  background: linear-gradient(120deg, #06283d 0%, #0b4f6c 55%, #127a8a 100%);
+  color: #fff; text-decoration: none; border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 8px 24px rgba(4, 30, 46, 0.35);
+}
+.banner-brema .brema-testo { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.banner-brema small { font-size: 11px; font-weight: 800; letter-spacing: 1.2px; text-transform: uppercase; color: var(--cloro); }
+.banner-brema b { font-family: var(--titoli); font-size: 20px; font-weight: 800; line-height: 1.15; }
+.banner-brema em { font-style: normal; font-size: 13px; font-weight: 600; opacity: 0.85; }
+.banner-brema .brema-freccia { position: relative; z-index: 1; font-size: 30px; font-weight: 300; opacity: 0.9; }
+/* Onde: tre fasce di colore che scorrono piano (solo CSS, nessun file). */
+.brema-onde { position: absolute; inset: auto 0 0 0; height: 46%; pointer-events: none; }
+.brema-onde i {
+  position: absolute; left: -50%; bottom: -30%; width: 200%; height: 100%; border-radius: 45%;
+  background: rgba(200, 255, 61, 0.10); animation: onda 9s linear infinite;
+}
+.brema-onde i:nth-child(2) { bottom: -45%; background: rgba(120, 220, 255, 0.10); animation-duration: 13s; animation-direction: reverse; }
+.brema-onde i:nth-child(3) { bottom: -60%; background: rgba(255, 255, 255, 0.06); animation-duration: 17s; }
+@keyframes onda { to { transform: translateX(25%) rotate(360deg); } }
+
+/* Ingresso: un'onda attraversa lo schermo e scopre il titolo (1,4 secondi, poi sparisce). */
+.brema-intro {
+  position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; pointer-events: none;
+  background: #06283d; animation: brema-via 0.45s ease-in 1s forwards;
+}
+.brema-intro b {
+  position: relative; z-index: 1; font-family: var(--titoli); font-weight: 800; font-size: clamp(26px, 8vw, 44px);
+  color: #fff; text-align: center; padding: 0 24px; animation: brema-titolo 0.7s cubic-bezier(.2,.8,.2,1) 0.15s both;
+}
+.brema-intro-onda {
+  position: absolute; left: -10%; right: -10%; bottom: -100%; height: 100%; border-radius: 48% 52% 0 0;
+  background: linear-gradient(180deg, var(--cloro) 0%, #127a8a 60%); opacity: 0.9;
+  animation: brema-sale 0.9s cubic-bezier(.3,.7,.2,1) forwards;
+}
+.brema-intro-onda.o2 { background: #0b4f6c; opacity: 1; animation-delay: 0.12s; }
+@keyframes brema-sale { to { bottom: -55%; } }
+@keyframes brema-titolo { from { opacity: 0; transform: translateY(14px) scale(0.96); } }
+@keyframes brema-via { to { opacity: 0; visibility: hidden; } }
+
+.brema-testa { margin-bottom: 8px; }
+.brema-occhiello { margin: 0; font-size: 11px; font-weight: 800; letter-spacing: 1.2px; text-transform: uppercase; color: var(--cloro-testo); }
+.brema-testa .titolo-pagina { margin: 2px 0 2px; }
+.brema-agg { margin: 0; color: var(--tenue); font-size: 12px; font-weight: 600; }
+.brema-capi { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }
+.brema-capo {
+  display: flex; flex-direction: column; gap: 2px; padding: 12px; border-radius: var(--r);
+  background: var(--piastrella); border: 1px solid var(--linea); color: var(--testo); text-decoration: none; min-width: 0;
+}
+.brema-capo small { color: var(--tenue); font-size: 11px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; }
+.brema-capo b { font-weight: 800; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.brema-capo span { color: var(--cloro-testo); font-family: var(--titoli); font-weight: 700; font-size: 14px; }
+.brema-menu { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 12px; }
+.brema-voce {
+  display: flex; flex-direction: column; gap: 2px; padding: 14px 40px 14px 14px; position: relative; border-radius: var(--r);
+  background: var(--piastrella); border: 1px solid var(--linea); color: var(--testo); text-decoration: none;
+  animation: sali 0.35s ease-out both; animation-delay: calc(var(--i, 0) * 50ms);
+}
+.brema-voce::after { content: '›'; position: absolute; right: 16px; top: 50%; transform: translateY(-50%); font-size: 24px; color: var(--tenue); }
+.brema-voce b { font-weight: 800; font-size: 16px; }
+.brema-voce small { color: var(--tenue); font-size: 12px; font-weight: 600; }
+.brema-conta { color: var(--tenue); font-size: 12px; font-weight: 600; margin: 4px 2px; }
+.brema-nota { margin-top: 14px; }
+.brema-gare { margin: 2px 0 4px; }
+.classifica .riga {
+  display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 12px;
+  border-radius: 14px; background: var(--piastrella); border: 1px solid var(--linea); color: var(--testo);
+}
+.classifica li.non-conta a, .classifica li.non-conta .riga { opacity: 0.62; }
+.brema-squadre details { border-radius: 14px; background: var(--piastrella); border: 1px solid var(--linea); }
+.brema-squadre summary {
+  display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 12px;
+  list-style: none; cursor: pointer;
+}
+.brema-squadre summary::-webkit-details-marker { display: none; }
+.brema-squadre details[open] { border-color: var(--linea-forte); }
+.brema-dettaglio { list-style: none; margin: 0; padding: 0 12px 10px; display: flex; flex-direction: column; }
+.brema-dettaglio li {
+  display: grid; grid-template-columns: 62px minmax(0, 1fr) auto 44px; gap: 8px; align-items: baseline;
+  padding: 7px 0; border-top: 1px solid var(--linea); font-size: 13px;
+}
+.brema-dettaglio .gara { color: var(--tenue); font-weight: 800; font-size: 12px; }
+.brema-dettaglio .chi { min-width: 0; display: flex; flex-direction: column; }
+.brema-dettaglio .chi small { color: var(--tenue); font-size: 11px; }
+.brema-dettaglio .t { font-variant-numeric: tabular-nums; color: var(--tenue-2); }
+.brema-dettaglio .pt { text-align: right; font-variant-numeric: tabular-nums; }
+.brema-dettaglio li.non-conta { opacity: 0.6; }
+.cerca-brema { margin: 6px 0 4px; }
+.cerca-brema input { width: 100%; }
+.brema-quanto { display: flex; flex-direction: column; gap: 12px; }
+.brema-esito { min-height: 70px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.brema-esito .brema-punti { font-family: var(--titoli); font-weight: 800; font-size: 40px; line-height: 1; color: var(--cloro-testo); }
+.brema-esito span { font-weight: 700; color: var(--tenue-2); }
+.brema-esito small { color: var(--tenue); font-size: 12px; }
+.brema-sedi { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.brema-sedi li { border-radius: var(--r); background: var(--piastrella); border: 1px solid var(--linea); overflow: hidden; }
+.brema-sedi li > a:first-child {
+  display: grid; grid-template-columns: 1fr auto; padding: 14px; color: var(--testo); text-decoration: none; gap: 2px 8px;
+}
+.brema-sedi li > a:first-child b { font-weight: 800; }
+.brema-sedi li > a:first-child small { grid-column: 1; color: var(--tenue); font-size: 12px; font-weight: 600; }
+.brema-sedi li > a:first-child span { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-size: 24px; color: var(--tenue); }
+.brema-sede-classifica { display: block; padding: 10px 14px; border-top: 1px solid var(--linea); font-size: 13px; font-weight: 700; }
+@media (prefers-reduced-motion: reduce) {
+  .brema-onde i { animation: none !important; }
+}
+.riquadro-stato { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: var(--r); border: 1px solid var(--linea); background: var(--piastrella); }
+.riquadro-stato.ok { border-color: var(--cloro-testo); }
+.riquadro-stato b { font-weight: 800; }
+.riquadro-stato span { color: var(--tenue); font-size: 13px; }
+.campo-scelta { flex-direction: row !important; align-items: center; gap: 10px; }
