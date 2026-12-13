@@ -14,13 +14,46 @@ import { creaFirestore, comeData } from '../controller/src/firestore.js';
 import { trovaUrlRtdb, creaRtdb } from '../controller/src/rtdb.js';
 import { leggiAtletaItalia } from '../controller/src/dati-italia.js';
 import { stagione, leggiPrimato } from '../controller/src/gare.js';
+import { giornoQuota } from '../controller/src/tempi.js';
 
-const SCRIVI = process.env.RIPARA === '1';
-// Secondo giro (10:05): solo le gare già rilette dopo il primo giro, per allineare i badge. Legge poco.
-const SOLO_RILETTE = process.env.SOLO_RILETTE === '1';
+// MODO (spostata da Christian il 13/12 alle 7:51):
+//  - elenco  (domenica 9:10): solo lettura; scrive public/dati/avviso-schede.json con le impronte delle schede
+//            da sistemare, per l'avviso nella scheda (nessuna scrittura su Firestore);
+//  - ripara  (lunedì 1:05): la ripulitura vera, se nel giorno di Firestore c'è spazio, altrimenti si rimanda;
+//  - rilette (lunedì 3:05): secondo giro, solo le gare già rilette (badge), se c'è spazio;
+//  - riserva (lunedì 9:05, giorno di Firestore nuovo): fa quello che di notte non si è potuto fare.
+//  - prova: conta soltanto.
+let MODO = process.env.MODO || 'prova';
 const IMPRONTE = ['14a98f8baf6e87d9a2de', '3f81b02ca16a44790511'];
 const cartella = process.argv[2] ?? 'esiti';
 mkdirSync(cartella, { recursive: true });
+const account0 = leggiAccountServizio(process.env.FIREBASE_SERVICE_ACCOUNT);
+const db0 = creaFirestore(creaClientGoogle(creaGestoreToken(account0)), account0.project_id);
+const segno = (await db0.leggi('meta/ripara-schede')) ?? {};
+if (MODO === 'riserva') MODO = !segno.primo ? 'ripara' : !segno.secondo ? 'rilette' : 'niente';
+if ((MODO === 'ripara' && segno.primo) || (MODO === 'rilette' && segno.secondo)) MODO = 'niente';
+if (MODO === 'rilette' && !segno.primo) MODO = 'niente';
+if (MODO === 'niente') {
+  console.log('Niente da fare (già fatta, o primo giro non ancora fatto).');
+  process.exit(0);
+}
+// Spazio nel giorno di Firestore (scritture del controllore e delle graduatorie; 20.000 al giorno).
+if (MODO === 'ripara' || MODO === 'rilette') {
+  const giorno = giornoQuota(new Date().toISOString());
+  const [b, bg] = [...(await db0.leggiTanti(['meta/budget', 'meta/budget-grad'])).values()].map((x) => x ?? {});
+  const scritte = (b.giorno === giorno ? b.scritture ?? 0 : 0) + (bg.giorno === giorno ? bg.scritture ?? 0 : 0);
+  const lette = b.giorno === giorno ? b.letture ?? 0 : 0;
+  const servono = MODO === 'ripara' ? 5_000 : 1_500;
+  console.log(`Giorno di Firestore ${giorno}: ${scritte} scritture e ${lette} letture del controllore finora.`);
+  if (scritte + servono > 18_000 || lette > 30_000) {
+    console.log(`Rimandata: non c'è abbastanza spazio oggi (servono circa ${servono} scritture). Riprova alle 9:05.`);
+    process.exit(0);
+  }
+}
+const SCRIVI = MODO === 'ripara' || MODO === 'rilette';
+// Secondo giro: solo le gare già rilette dopo il primo giro, per allineare i badge. Legge poco.
+const SOLO_RILETTE = MODO === 'rilette';
+const ELENCO = MODO === 'elenco';
 const account = leggiAccountServizio(process.env.FIREBASE_SERVICE_ACCOUNT);
 const chiama = creaClientGoogle(creaGestoreToken(account));
 const db = creaFirestore(chiama, account.project_id);
@@ -174,7 +207,7 @@ const schede = await db.leggiTanti([...chiavi].map((k) => `atleti/${k}`));
 let letture = 0; // (solo per l'esito: schede lette)
 letture += schede.size;
 const uscita = {
-  scrivi: SCRIVI, soloRilette: SOLO_RILETTE, rilette: rilette.size, gare: gare.size, saltate, atleti: chiavi.size, attivi: attivi.size, schede: 0, tolti: 0, rinominati: 0, aggiornati: 0, badge: 0, dateSistemate: 0, primati: 0, lavori: 0,
+  modo: MODO, scrivi: SCRIVI, soloRilette: SOLO_RILETTE, rilette: rilette.size, gare: gare.size, saltate, atleti: chiavi.size, attivi: attivi.size, schede: 0, tolti: 0, rinominati: 0, aggiornati: 0, badge: 0, dateSistemate: 0, primati: 0, lavori: 0,
   date1970: {}, perGara: {}, tipi: {}, tipiPerGara: {}, dettaglio: [], verifiche: [],
 };
 for (const [, doc] of schede) {
@@ -183,6 +216,9 @@ for (const [, doc] of schede) {
 
 // 3. Schede sistemate e personali ricalcolati (solo quelli che venivano da un tempo tolto).
 const primatiCache = new Map();
+const avviso = { c: [], d: [] };
+// Impronta come nell'app (public/js/impronta.js): prime 16 cifre esadecimali dello SHA-256 della chiave.
+const improntaApp = (k) => createHash('sha256').update(String(k)).digest('hex').slice(0, 16);
 const cambiPrimati = new Map(); // percorso -> Map(k -> nuovo valore | null)
 const toccateGare = new Map();
 for (const [percorso, letta] of schede) {
@@ -197,6 +233,10 @@ for (const [percorso, letta] of schede) {
   if (!esito.cambia) continue;
   const { via, resto, sostituiti } = esito;
   const vecchi = [...via, ...sostituiti];
+  // Per l'avviso nella scheda: "c" = c'è un tempo sbagliato; "d" = doppioni, etichette o date (solo id: niente).
+  const sbagliato = sostituiti.length || via.some((x) => x.tipo !== 'doppione');
+  const altro = via.length || esito.badge || esito.date;
+  if (sbagliato) avviso.c.push(improntaApp(k)); else if (altro) avviso.d.push(improntaApp(k));
   uscita.schede++;
   uscita.tolti += via.length;
   uscita.rinominati += esito.rinominati;
@@ -213,7 +253,7 @@ for (const [percorso, letta] of schede) {
   // (il campo "tipo" serve solo all'esito: nelle schede non entra)
 
   const cambi = [];
-  if (vecchi.length) {
+  if (vecchi.length && !ELENCO) {
     const it = leggiAtletaItalia(await rtdb.leggi(`a/${k}`).catch(() => null));
     const valido = (x) => x && x.c && Number(x.t) > 0 && x.d && x.tp !== 'p';
     const storia = [
@@ -289,7 +329,14 @@ for (const k of [...chiavi].filter((x) => IMPRONTE.includes(impronta(x)))) {
 }
 
 writeFileSync(`${cartella}/ripara-schede.json`, JSON.stringify(uscita, null, 1));
+if (ELENCO) {
+  // Solo impronte, mai nomi. L'avviso sparisce da solo dopo "fino" (lunedì 14/12 all'1:30).
+  mkdirSync('public/dati', { recursive: true });
+  writeFileSync('public/dati/avviso-schede.json', JSON.stringify({ fino: '2026-12-14T00:30:00Z', c: avviso.c.sort(), d: avviso.d.sort() }));
+  console.log(`Avviso: ${avviso.c.length} schede con un tempo sbagliato, ${avviso.d.length} con doppioni, etichette o date.`);
+}
+if (SCRIVI) await db.scrivi('meta/ripara-schede', { ...segno, [MODO === 'ripara' ? 'primo' : 'secondo']: comeData(adesso) });
 const date1970 = Object.values(uscita.date1970).reduce((a, b) => a + b, 0);
 console.log(`Tolti per tipo: ${JSON.stringify(uscita.tipi)}.`);
 console.log(`Schede lette: ${letture}; atleti in gare di ieri: ${attivi.size}${SOLO_RILETTE ? `; gare rilette: ${rilette.size}` : ''}.`);
-console.log(`Scrive: ${SCRIVI ? 'sì' : 'no'}; gare: ${uscita.gare} (saltate ${saltate}); atleti: ${uscita.atleti}; schede da sistemare: ${uscita.schede}; risultati tolti: ${uscita.tolti}; id aggiornati: ${uscita.rinominati}; tempi corretti nella scheda: ${uscita.aggiornati}; badge allineati: ${uscita.badge}; date sistemate: ${uscita.dateSistemate}; primati cambiati: ${uscita.primati}; gare da rileggere: ${uscita.lavori}; date prima del 2000: ${date1970}.`);
+console.log(`Modo: ${MODO}. Scrive: ${SCRIVI ? 'sì' : 'no'}; gare: ${uscita.gare} (saltate ${saltate}); atleti: ${uscita.atleti}; schede da sistemare: ${uscita.schede}; risultati tolti: ${uscita.tolti}; id aggiornati: ${uscita.rinominati}; tempi corretti nella scheda: ${uscita.aggiornati}; badge allineati: ${uscita.badge}; date sistemate: ${uscita.dateSistemate}; primati cambiati: ${uscita.primati}; gare da rileggere: ${uscita.lavori}; date prima del 2000: ${date1970}.`);

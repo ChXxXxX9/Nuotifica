@@ -7,10 +7,20 @@ name: Ripulitura delle schede (una volta)
 # esiti solo cifrati. Da togliere dopo l'uso.
 on:
   # Spostata da Christian (13/12 alle 7:51): niente ripulitura domenica, giorno di gare.
+  schedule:
+    - cron: '10 8 13 12 *'   # domenica 9:10: elenco delle schede per l'avviso (solo lettura)
+    - cron: '5 0 14 12 *'    # lunedì 1:05: ripulitura (se nel giorno di Firestore c'è spazio)
+    - cron: '5 2 14 12 *'    # lunedì 3:05: secondo giro, badge delle gare rilette
+    - cron: '5 8 14 12 *'    # lunedì 9:05: di riserva (giorno di Firestore nuovo)
   workflow_dispatch:
+    inputs:
+      modo:
+        description: 'elenco, ripara, rilette, riserva o prova'
+        default: 'prova'
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: indagine
@@ -21,13 +31,23 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - name: Solo il 13/12/2026 (o a mano)
+      - name: Quale giro (solo il 13 e il 14/12/2026, o a mano)
         id: giorno
         run: |
-          if [ "$(TZ=Europe/Rome date +%F)" = "2026-12-13" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          case "${{ github.event.schedule }}" in
+            '10 8 13 12 *') modo=elenco ;;
+            '5 0 14 12 *') modo=ripara ;;
+            '5 2 14 12 *') modo=rilette ;;
+            '5 8 14 12 *') modo=riserva ;;
+            *) modo="${{ github.event.inputs.modo }}" ;;
+          esac
+          oggi="$(TZ=Europe/Rome date +%F)"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$oggi" = "2026-12-13" ] || [ "$oggi" = "2026-12-14" ]; then
             echo "ok=1" >> "$GITHUB_OUTPUT"
+            echo "modo=$modo" >> "$GITHUB_OUTPUT"
+            echo "Giro: $modo"
           else
-            echo "Non è il 13/12/2026: niente da fare."
+            echo "Fuori dai giorni della ripulitura: niente da fare."
           fi
       - uses: actions/checkout@v5
         if: steps.giorno.outputs.ok == '1'
@@ -39,12 +59,22 @@ jobs:
         if: steps.giorno.outputs.ok == '1'
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-          RIPARA: '1'
-          # alle 10:05 solo le gare già rilette (badge), per leggere poco
-          SOLO_RILETTE: ${{ github.event.schedule == '5 9 13 12 *' && '1' || '0' }}
+          MODO: ${{ steps.giorno.outputs.modo }}
         run: |
           mkdir -p "$RUNNER_TEMP/esiti"
           node strumenti/ripara-schede.mjs "$RUNNER_TEMP/esiti"
+      - name: Avviso nelle schede (solo impronte) e pubblicazione del sito
+        if: steps.giorno.outputs.ok == '1' && steps.giorno.outputs.modo == 'elenco'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -s public/dati/avviso-schede.json
+          git config user.name "Cloro"
+          git config user.email "noreply@cloro.web.app"
+          git add public/dati/avviso-schede.json
+          git commit -qm "Avviso nelle schede da sistemare (solo impronte; sparisce lunedì 14/12 all'1:30)"
+          for i in 1 2 3; do git pull -q --rebase origin main && git push -q origin HEAD:main && break; sleep 5; done
+          gh workflow run pubblica.yml --ref main
       - name: Esiti (solo cifrati)
         if: always() && steps.giorno.outputs.ok == '1'
         run: |
