@@ -983,8 +983,11 @@ async function brema() {
     attiva: false, gara: '', nome: 'Coppa Brema', fino: '', tabelle: '', ...(config ?? {}),
   };
   const lette = c.tabelle ? leggiTabelle(c.tabelle) : null;
-  // Prima le gare con "Brema" nel nome (la gara si riconosce così), poi le altre del Lazio.
-  const scelte = [...(gare ?? [])].sort((a, b) => Number(/brema/i.test(b.nome)) - Number(/brema/i.test(a.nome)) || (b.dal ?? '').localeCompare(a.dal ?? ''))
+  // Prima le gare della Brema: "Brema" o "a squadre" nel nome, o "Brema" nel nome dei concentramenti (nella
+  // diretta del 2026 la gara si chiama "Campionato Nazionale a Squadre 2026" e le sedi "Coppa Caduti di Brema
+  // Conc.E"…), poi le altre.
+  const eBrema = (g) => /brema|a squadre/i.test(g.nome ?? '') || (g.sedi ?? []).some((x) => /brema/i.test(x?.n ?? ''));
+  const scelte = [...(gare ?? [])].sort((a, b) => Number(eBrema(b)) - Number(eBrema(a)) || (b.dal ?? '').localeCompare(a.dal ?? ''))
     .slice(0, 40);
   if (c.gara && !scelte.some((g) => g.id === c.gara)) scelte.unshift({ id: c.gara, nome: c.gara, dal: '' });
   let tabelleNuove = null;
