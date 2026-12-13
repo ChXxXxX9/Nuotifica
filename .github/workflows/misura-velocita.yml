@@ -44,7 +44,7 @@ jobs:
           FONTI: ${{ secrets.FONTI }}
         run: |
           mkdir -p "$RUNNER_TEMP/esiti"
-          node misura/brema-fin.mjs "$RUNNER_TEMP/esiti"
+          node misura/brema.mjs "$RUNNER_TEMP/esiti"
       - name: Playwright
         if: false
         working-directory: misura

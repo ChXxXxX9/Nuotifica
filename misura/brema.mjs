@@ -11,8 +11,11 @@ const html = await scarica(fonti.live);
 writeFileSync(`${cartella}/brema/elenco.html`, html);
 const voci = leggiElenco(html);
 const tutte = [...html.matchAll(/nome-competizione='([^']*)'/gi)].map((m) => m[1]);
+// Nessuna Brema nell'elenco (tiene solo le ultime settimane): si guardano tutte le gare dell'elenco per sapere
+// come la diretta scrive squalifiche e staffette.
 const brema = voci.filter((v) => /brema/i.test(v.titolo));
-const gruppi = raggruppa(brema);
+const daGuardare = brema.length ? brema : voci;
+const gruppi = raggruppa(daGuardare);
 const esito = {
   voci: voci.length,
   titoliGrezzi: tutte.length,
@@ -33,7 +36,7 @@ for (const g of gruppi) {
       esito.sedi.push({ sede: s.sede, errore: e.message });
       continue;
     }
-    writeFileSync(`${cartella}/brema/${s.sede}.json`, corpo);
+    if (brema.length) writeFileSync(`${cartella}/brema/${s.sede}.json`, corpo);
     let dati;
     try { dati = JSON.parse(corpo); } catch { esito.sedi.push({ sede: s.sede, errore: 'non JSON' }); continue; }
     const chiaviA = new Map();
