@@ -302,7 +302,19 @@ p { margin: 0; }
   border-radius: var(--r-s);
   background: rgba(255, 138, 122, 0.1);
 }
-.caricamento { color: var(--tenue); padding: 24px 0; text-align: center; }
+.caricamento { color: var(--tenue); padding: 24px 0; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+/* Rotellina: si vede che sta caricando davvero (anche nelle classifiche in preparazione). */
+.caricamento::before, .avviso-preparazione::before {
+  content: '';
+  flex: none;
+  width: 28px;
+  height: 28px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 3px solid var(--linea);
+  border-top-color: var(--cloro-testo);
+  animation: gira 0.8s linear infinite;
+}
 
 .numero {
   font-family: var(--titoli);
@@ -1157,6 +1169,11 @@ legend { font-size: 12px; font-weight: 800; letter-spacing: 2px; text-transform:
 .intro { color: var(--tenue-2); margin: 6px 0 12px; }
 
 .testo-lungo h2 { font-family: var(--titoli); font-size: 17px; margin: 24px 0 8px; }
+/* Domande frequenti divise per argomento: titolo della sezione, poi le domande. */
+.testo-lungo .indice-domande { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 8px; }
+.testo-lungo .sezione-domande { margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--linea); scroll-margin-top: 72px; }
+.testo-lungo .sezione-domande h2 { margin: 0 0 4px; color: var(--cloro-testo); font-size: 19px; }
+.testo-lungo .sezione-domande h3 { font-size: 15px; font-weight: 700; color: var(--testo); margin: 18px 0 6px; }
 .testo-lungo p, .testo-lungo li { color: var(--tenue-2); }
 .testo-lungo p + p { margin-top: 10px; }
 
@@ -1302,6 +1319,8 @@ legend { font-size: 12px; font-weight: 800; letter-spacing: 2px; text-transform:
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-delay: 0s !important; transition: none !important; }
+  /* La rotellina gira lo stesso, più piano: dice che l'app sta lavorando. */
+  .caricamento::before, .avviso-preparazione::before { animation-duration: 1.6s !important; }
   .bolle, .vecchio-nome { display: none; }
 }
 
@@ -1593,6 +1612,9 @@ p.periodo-limite { margin: -4px 0 8px; font-size: 13px; }
   .cifre:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .avviso-preparazione {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   margin: 0 0 12px;
   padding: 12px 14px;
   border-radius: 14px;

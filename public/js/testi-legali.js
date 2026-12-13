@@ -230,15 +230,48 @@ const DOMANDE = [
   ['Gli indici sono ufficiali?', 'No. Indici, punti e classifiche sono calcoli automatici di Cloro: non sono ufficiali e non sono un giudizio sulla persona. Per iscrizioni e qualificazioni fanno fede solo i documenti ufficiali.'],
 ];
 
-const domande = () => `
+// Domande frequenti divise per argomento (richiesta di Christian del 13/12): i titoli delle sezioni sono solo
+// grafica; domande e risposte restano quelle dell'Appendice 4, nello stesso ordine.
+const SEZIONI_DOMANDE = [
+  { id: 'generale', titolo: 'In generale', quante: 4 },
+  { id: 'app', titolo: 'Accesso, app e notifiche', quante: 3 },
+  { id: 'indice', titolo: 'Indice Cloro', quante: 6 },
+  { id: 'punti', titolo: 'Altri indici e punti', quante: 3 },
+];
+
+const sezioneDomande = (id, titolo, corpo) => `
+  <section class="sezione-domande" id="domande-${id}" aria-labelledby="titolo-domande-${id}">
+    <h2 id="titolo-domande-${id}">${esc(titolo)}</h2>
+    ${corpo}
+  </section>`;
+
+const domande = () => {
+  let da = 0;
+  const sezioni = SEZIONI_DOMANDE.map(({ id, titolo, quante }) => {
+    const parte = DOMANDE.slice(da, da + quante);
+    da += quante;
+    return { id, titolo, corpo: parte.map(([d, r]) => `<h3>${esc(d)}</h3><p>${esc(r)}</p>`).join('') };
+  });
+  sezioni.push({
+    id: 'record',
+    titolo: 'Record',
+    corpo: `<h3>Cosa sono i record?</h3>
+    <p>Sono i record mondiali, europei e italiani, assoluti e di categoria, presi dalle liste ufficiali. Cloro li aggiorna appena escono, e un record nuovo ha la scritta "NUOVO" per 5 giorni. Fanno fede solo le liste ufficiali.</p>`,
+  }, {
+    id: 'errori',
+    titolo: 'Errori e privacy',
+    corpo: `<h3>Ho trovato un tempo sbagliato.</h3>
+    <p>Scrivicelo da Consigli nell'app, oppure a ${mail}, con nome dell'atleta, gara e data: lo controlliamo e lo correggiamo.</p>
+    <h3>Non voglio comparire, o non voglio che compaia mio figlio.</h3>
+    <p>Si può togliere la scheda o chiedere "Solo risultati": trovi come nella pagina ${link('sicurezza', 'Sicurezza e minori')}.</p>`,
+  });
+  return `
   <h1 class="titolo-pagina">Domande frequenti</h1>
-  ${DOMANDE.map(([d, r]) => `<h2>${esc(d)}</h2><p>${esc(r)}</p>`).join('')}
-  <h2>Cosa sono i record?</h2>
-  <p>Sono i record mondiali, europei e italiani, assoluti e di categoria, presi dalle liste ufficiali. Cloro li aggiorna appena escono, e un record nuovo ha la scritta "NUOVO" per 5 giorni. Fanno fede solo le liste ufficiali.</p>
-  <h2>Ho trovato un tempo sbagliato.</h2>
-  <p>Scrivicelo da Consigli nell'app, oppure a ${mail}, con nome dell'atleta, gara e data: lo controlliamo e lo correggiamo.</p>
-  <h2>Non voglio comparire, o non voglio che compaia mio figlio.</h2>
-  <p>Si può togliere la scheda o chiedere "Solo risultati": trovi come nella pagina ${link('sicurezza', 'Sicurezza e minori')}.</p>`;
+  <nav class="indice-domande" aria-label="Argomenti">
+    ${sezioni.map((x) => `<button type="button" class="chip" data-sezione="${x.id}">${esc(x.titolo)}</button>`).join('')}
+  </nav>
+  ${sezioni.map((x) => sezioneDomande(x.id, x.titolo, x.corpo)).join('')}`;
+};
 
 export const PAGINE_LEGALI = {
   privacy, termini, sicurezza, domande,
@@ -252,5 +285,10 @@ export function vistaTestoLegale(nome) {
     <main class="pagina testo-lungo">
       ${pagina()}
       <p class="nota piede-legale">${link('privacy', 'Privacy')} · ${link('termini', 'Termini')} · ${link('sicurezza', 'Sicurezza e minori')} · ${link('domande', 'Domande frequenti')}</p>
-    </main>`, null, { classeBody: 'senza-tab' });
+    </main>`, (radice) => {
+    // Domande frequenti: i titoli in alto portano alla sezione.
+    radice.querySelectorAll('[data-sezione]').forEach((b) => b.addEventListener('click', () => {
+      radice.querySelector(`#domande-${b.dataset.sezione}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }));
+  }, { classeBody: 'senza-tab' });
 }
