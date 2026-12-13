@@ -6,9 +6,7 @@ name: Ripulitura delle schede (una volta)
 # alle 10:05 un secondo giro allinea i badge delle schede a quelli delle gare rilette. Nei log solo numeri,
 # esiti solo cifrati. Da togliere dopo l'uso.
 on:
-  schedule:
-    - cron: '5 8 13 12 *'
-    - cron: '5 9 13 12 *'
+  # Spostata da Christian (13/12 alle 7:51): niente ripulitura domenica, giorno di gare.
   workflow_dispatch:
 
 permissions:
