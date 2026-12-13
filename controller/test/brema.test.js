@@ -224,3 +224,37 @@ test('Brema: atleti nascosti, anche dopo la gara e a sezione spenta (punti alla 
   assert.equal(doc.squadre.M[0].punti > 0, true);
   assert.equal(db.docs.get('config/brema').firmaNascosti, 'f1');
 });
+
+test('Brema: tempo base, troncato (non arrotondato), senza tetto a 1000 (tetto solo con "massimo")', () => {
+  const { tabelle, errori } = leggiTabelle({
+    soglia: 300,
+    gare: {
+      M: Object.fromEntries(PROGRAMMA.M.map((c) => [c, { base: '50.00' }])),
+      F: Object.fromEntries(PROGRAMMA.F.map((c) => [c, { base: '50.00' }])),
+    },
+  });
+  assert.deepEqual(errori, []);
+  // Anche le staffette con "base".
+  assert.equal(puntiTabella(tabelle, 'M', '4x100SL', 50000), 1000);
+  // 1000 × (50 / 51,23)³ = 929,69 → 929 (arrotondando sarebbe 930); 1000 × (50 / 54,42)³ = 775,59 → 775 (non 776);
+  // 1000 × (50 / 52,95)³ = 842,00005 → 842.
+  assert.equal(puntiTabella(tabelle, 'M', '100SL', 51230), 929);
+  assert.equal(puntiTabella(tabelle, 'M', '100SL', 54420), 775);
+  assert.equal(puntiTabella(tabelle, 'M', '100SL', 52950), 842);
+  // Più veloce del tempo base: sopra 1000, troncato (1012,71 → 1012; nel Lazio si sono visti 1013 e 1014).
+  assert.equal(puntiTabella(tabelle, 'M', '100SL', 49790), 1012);
+  // Tutti i valori uguali al calcolo esatto con le frazioni.
+  for (let t = 40000; t <= 90000; t += 10) {
+    assert.equal(puntiTabella(tabelle, 'F', '200SL', t), Number((1000n * 50000n ** 3n) / BigInt(t) ** 3n));
+  }
+  // Con "massimo": 1150 il tetto c'è (senza, 40"00 darebbe 1953).
+  assert.equal(puntiTabella(tabelle, 'M', '100SL', 40000), 1953);
+  const json = {
+    massimo: 1150,
+    gare: {
+      M: Object.fromEntries(PROGRAMMA.M.map((c) => [c, { base: '50.00' }])),
+      F: Object.fromEntries(PROGRAMMA.F.map((c) => [c, { base: '50.00' }])),
+    },
+  };
+  assert.equal(puntiTabella(leggiTabelle(json).tabelle, 'M', '100SL', 40000), 1150);
+});

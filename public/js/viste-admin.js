@@ -1018,7 +1018,7 @@ async function brema() {
           <button type="button" class="bottone bottone-secondario bottone-piccolo" data-esempio>Scarica il file di esempio</button>
           <label class="bottone bottone-piccolo">Carica il JSON<input type="file" accept=".json,application/json" data-file hidden></label>
         </div>
-        <p class="nota">Per ogni settore (M, F) e per ognuna delle 15 gare: <code>"tabella": [[tempo, punti], …]</code> (con quel tempo o meno si prendono quei punti) oppure <code>{ "base": tempo }</code> (punti = 1000 × (base/tempo)³). Tempi come "1:02.35". Il file di esempio ha numeri inventati. Le tabelle vere si caricano solo da qui: non si mostrano, non si scaricano e non vanno mai nel repository.</p>
+        <p class="nota">Per ogni settore (M, F) e per ognuna delle 15 gare: <code>"tabella": [[tempo, punti], …]</code> (con quel tempo o meno si prendono quei punti) oppure <code>{ "base": tempo }</code> (punti = 1000 × (base/tempo)³, troncati, senza tetto; con <code>"massimo": 1150</code> in cima il tetto è 1150). Tempi come "1:02.35". Il file di esempio ha numeri inventati. Le tabelle vere si caricano solo da qui: non si mostrano, non si scaricano e non vanno mai nel repository.</p>
       </fieldset>
       <p class="errore" data-errore hidden></p>
       <div style="display:flex;gap:8px;flex-wrap:wrap">

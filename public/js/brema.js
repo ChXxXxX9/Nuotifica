@@ -37,7 +37,8 @@ export function tempoMs(v) {
  * Tabelle caricate in Admin (JSON). Per ogni settore (M, F) e gara, una delle due forme:
  *  - "tabella": [[tempo, punti], …] — con quel tempo o meno si prendono quei punti (a scalini; con
  *    "interpola": true i punti tra due righe si calcolano in proporzione);
- *  - { "base": tempo } — punti = 1000 × (base / tempo)³, troncati (come i punti World Aquatics).
+ *  - { "base": tempo } — punti = 1000 × (base / tempo)³, troncati (come i punti World Aquatics), senza tetto a
+ *    1000 (con "massimo": 1150 in cima al file, il tetto è 1150).
  * Restituisce { tabelle, errori }: le tabelle sono pronte per puntiTabella().
  */
 export function leggiTabelle(dati) {
@@ -50,6 +51,8 @@ export function leggiTabelle(dati) {
   const tabelle = {
     nome: String(d.nome ?? 'Tabelle Coppa Brema').slice(0, 80),
     soglia: Number.isFinite(Number(d.soglia)) ? Number(d.soglia) : SOGLIA,
+    // Tetto facoltativo (per esempio 1150, dove finisce la tabella stampata): senza, nessun tetto.
+    ...(Number(d.massimo) > 0 ? { massimo: Number(d.massimo) } : {}),
     interpola: d.interpola === true,
     gare: { M: {}, F: {} },
   };
@@ -83,7 +86,14 @@ export function leggiTabelle(dati) {
 export function puntiTabella(tabelle, sesso, codice, ms) {
   const g = tabelle?.gare?.[sesso === 'F' ? 'F' : 'M']?.[codice];
   if (!g || !ms) return 0;
-  if (g.base) return Math.floor(1000 * ((g.base / ms) ** g.esponente));
+  if (g.base) {
+    // 1000 × (base / tempo)³ troncato, con i numeri interi (millisecondi): esatto, nessun errore di virgola
+    // (con i decimali del computer un punteggio intero come 512 può uscire 511,9999… e diventare 511).
+    const p = g.esponente === 3
+      ? Number((1000n * BigInt(g.base) ** 3n) / BigInt(Math.round(ms)) ** 3n)
+      : Math.floor(1000 * ((g.base / ms) ** g.esponente));
+    return tabelle.massimo ? Math.min(p, tabelle.massimo) : p;
+  }
   const r = g.righe;
   // La riga più veloce che il tempo rispetta (tempo uguale o migliore).
   const i = r.findIndex(([t]) => ms <= t);
