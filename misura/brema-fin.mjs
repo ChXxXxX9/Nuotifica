@@ -28,8 +28,8 @@ for (let pagina = 1; pagina <= 14; pagina++) {
 const esito = { richieste: 0, brema: trovate.map((v) => ({ fid: v.fid, nome: v.nome, dal: v.dal, al: v.al, luogo: v.luogo, risultati: v.risultati })), lazio: [] };
 for (const v of trovate) {
   const ev = leggiEvento(await chiedi('risultati', { solr: { 'solr[id_evento]': v.fid } }));
-  if (!/lazio/i.test(ev.comitato)) continue;
-  const voce = { fid: v.fid, nome: v.nome, dal: v.dal, sede: ev.sede, impianto: ev.impianto, vasca: ev.vasca, categorie: ev.categorieAmmesse, classifiche: ev.classifiche.length, righe: 0, stati: {}, staffette: 0, gare: [], categorieClassifiche: [] };
+  if (!/lazio/i.test(ev.comitato) && !/lazio/i.test(v.nome) && !/\((RM|LT|FR|RI|VT)\)/.test(v.luogo)) continue;
+  const voce = { comitato: ev.competizione + ' | ' + ev.comitato, fid: v.fid, nome: v.nome, dal: v.dal, sede: ev.sede, impianto: ev.impianto, vasca: ev.vasca, categorie: ev.categorieAmmesse, classifiche: ev.classifiche.length, righe: 0, stati: {}, staffette: 0, gare: [], categorieClassifiche: [] };
   const tutte = [];
   for (const c of ev.classifiche) {
     let righe;
