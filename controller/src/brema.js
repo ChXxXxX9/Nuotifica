@@ -182,6 +182,8 @@ export function calcolaBrema({ righe, tabelle }) {
       gare: new Set(ps.map((p) => p.c)).size,
       atleti: perAtleta.size,
       ...(new Set(ps.map((p) => p.c)).size < GARE_MINIME ? { incompleta: true } : {}),
+      // Una squalifica di tipo non chiaro: il totale è "provvisorio" (Parte F8 della Legale).
+      ...(contate.some((p) => p.motivo === 'squalifica') ? { provvisorio: true } : {}),
     });
   }
   for (const sx of ['M', 'F']) {
@@ -237,40 +239,47 @@ export function leggiPrestazioni(doc) {
   });
 }
 
-/** Atleti con i loro punti (solo le gare individuali che contano per la squadra). */
-export function classificaAtleti(prestazioni) {
+/**
+ * Atleti con i loro punti (solo le gare individuali che contano per la squadra). Parte F4 della Legale: tutti,
+ * Esordienti A compresi, con la posizione; fuori gli atleti nascosti (senza chiave, o nascosti dopo:
+ * `nascosto(k)`) e chi ha 0 punti in tutto.
+ */
+export function classificaAtleti(prestazioni, nascosto = () => false) {
   const perAtleta = new Map();
   for (const p of prestazioni) {
-    if (p.staffetta) continue;
-    const a = p.k || `${p.n}|${p.y}|${p.s}`;
+    if (p.staffetta || !p.k || nascosto(p.k)) continue;
+    const a = p.k;
     if (!perAtleta.has(a)) perAtleta.set(a, { k: p.k, n: p.n, s: p.s, y: p.y, sx: p.sx, sede: p.sede, cat: p.cat, punti: 0, gare: [] });
     const x = perAtleta.get(a);
     x.gare.push(p);
     if (p.conta) x.punti += p.punti;
   }
-  return [...perAtleta.values()].sort((a, b) => b.punti - a.punti || a.n.localeCompare(b.n));
+  return [...perAtleta.values()].filter((a) => a.punti > 0).sort((a, b) => b.punti - a.punti || a.n.localeCompare(b.n));
 }
 
-/** File di esempio per Admin: punti come World Aquatics, da sostituire con le tabelle della federazione. */
+/**
+ * File di esempio per Admin, con numeri inventati (Parte F7 della Legale: le tabelle vere non vanno mai nel
+ * repository, che è pubblico). Mostra le due forme: "base" e "tabella".
+ */
 export const ESEMPIO_TABELLE = {
-  nome: 'ESEMPIO — da sostituire con le tabelle della federazione',
+  nome: 'ESEMPIO con numeri inventati: da sostituire con le tabelle della manifestazione',
   soglia: 300,
   interpola: false,
   gare: {
     M: {
-      '50SL': { base: '19.90' }, '100SL': { base: '44.84' }, '200SL': { base: '1:38.61' }, '400SL': { base: '3:32.25' },
-      '1500SL': { base: '14:06.88' }, '100DO': { base: '48.16' }, '200DO': { base: '1:45.12' }, '100RA': { base: '55.28' },
-      '200RA': { base: '1:59.52' }, '100FA': { base: '47.68' }, '200FA': { base: '1:46.85' }, '200MI': { base: '1:48.88' },
-      '400MI': { base: '3:54.81' }, '4x100MI': { base: '3:18.98' },
+      '50SL': { base: '20.00' }, '100SL': { base: '45.00' }, '200SL': { base: '1:40.00' }, '400SL': { base: '3:35.00' },
+      '1500SL': { base: '14:20.00' }, '100DO': { base: '49.00' }, '200DO': { base: '1:47.00' }, '100RA': { base: '56.00' },
+      '200RA': { base: '2:02.00' }, '100FA': { base: '48.00' }, '200FA': { base: '1:48.00' }, '200MI': { base: '1:50.00' },
+      '400MI': { base: '3:58.00' }, '4x100MI': { base: '3:20.00' },
       '4x100SL': {
         tabella: [['3:05.00', 1000], ['3:15.00', 900], ['3:25.00', 800], ['3:35.00', 700], ['3:50.00', 600], ['4:05.00', 500], ['4:25.00', 400], ['4:50.00', 300]],
       },
     },
     F: {
-      '50SL': { base: '22.83' }, '100SL': { base: '49.93' }, '200SL': { base: '1:49.36' }, '400SL': { base: '3:50.25' },
-      '800SL': { base: '7:54.00' }, '100DO': { base: '54.02' }, '200DO': { base: '1:57.33' }, '100RA': { base: '1:02.36' },
-      '200RA': { base: '2:12.50' }, '100FA': { base: '52.71' }, '200FA': { base: '1:59.32' }, '200MI': { base: '2:01.63' },
-      '400MI': { base: '4:15.48' }, '4x100MI': { base: '3:40.41' },
+      '50SL': { base: '23.00' }, '100SL': { base: '50.00' }, '200SL': { base: '1:50.00' }, '400SL': { base: '3:52.00' },
+      '800SL': { base: '8:00.00' }, '100DO': { base: '55.00' }, '200DO': { base: '1:59.00' }, '100RA': { base: '1:03.00' },
+      '200RA': { base: '2:14.00' }, '100FA': { base: '53.00' }, '200FA': { base: '2:00.00' }, '200MI': { base: '2:03.00' },
+      '400MI': { base: '4:18.00' }, '4x100MI': { base: '3:42.00' },
       '4x100SL': {
         tabella: [['3:25.00', 1000], ['3:37.00', 900], ['3:49.00', 800], ['4:01.00', 700], ['4:17.00', 600], ['4:35.00', 500], ['4:58.00', 400], ['5:25.00', 300]],
       },

@@ -49,6 +49,25 @@ const SPIEGAZIONI = {
       <p>I punti World Aquatics confrontano con il record del mondo, e per un ragazzo di 12 anni sono sempre bassi. L'Indice annata invece dice come va rispetto ai suoi coetanei. Un riferimento simile, i migliori della stessa età, serve anche per il bonus età dell'Indice Cloro.</p>
       <p>A inizio stagione, quando la sua annata ha ancora pochi tempi, si usano quelli di chi aveva la sua stessa età la stagione scorsa.</p>`,
   },
+  // Parte F della Legale (Coppa Brema, 13/12): tasto "i" della sezione, testo come è.
+  brema: {
+    titolo: 'Punti Brema',
+    testo: `
+      <p>La <strong>Coppa Brema</strong> è il campionato italiano a squadre, in vasca da 25. Ogni prestazione vale dei punti, presi dalle tabelle di punteggio della manifestazione:</p>
+      <ul>
+        <li>sotto i 300 punti la prestazione vale 0;</li>
+        <li>una squalifica tecnica dimezza i punti;</li>
+        <li>una falsa partenza vale 300 punti;</li>
+        <li>un'infrazione grave vale 0.</li>
+      </ul>
+      <p>Ogni squadra somma i punti dei suoi atleti e delle staffette. A parità conta la 4x100 mista, poi la 4x100 stile libero.</p>
+      <p><strong>Da sapere.</strong></p>
+      <ul>
+        <li>Cloro calcola punti e classifiche con i tempi della diretta, man mano che arrivano. Non sono ufficiali: la classifica ufficiale esce dopo le verifiche, e fa fede solo quella.</li>
+        <li>La classifica degli atleti è un'aggiunta di Cloro: nella Coppa Brema contano solo le squadre.</li>
+        <li>La sezione resta aperta per tutta la manifestazione e qualche giorno dopo.</li>
+      </ul>`,
+  },
   punti: {
     titolo: 'Punti World Aquatics',
     testo: `

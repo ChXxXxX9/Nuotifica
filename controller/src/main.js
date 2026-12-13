@@ -10,6 +10,7 @@
 //   node src/main.js              giro normale (servono FIREBASE_SERVICE_ACCOUNT e FONTI)
 //   node src/main.js --anteprima  mostra cosa riconosce negli ultimi post, senza salvare né inviare
 import { pathToFileURL } from 'node:url';
+import { createHash } from 'node:crypto';
 import { creaWp } from './wp.js';
 import { leggiPost, mappaCategorie, impostaSito } from './parse.js';
 import { leggiFonti, scarica } from './fonti.js';
@@ -376,7 +377,8 @@ async function principale() {
 
   try {
     const esito = await aggiornaBrema({
-      db, config: configBrema, toccate, adesso, oggi: oggiRoma(adesso),
+      db, config: configBrema, toccate, adesso, oggi: oggiRoma(adesso), eNascosto,
+      firmaNascosti: createHash('sha256').update([...NASCOSTI.keys()].sort().join('|')).digest('hex').slice(0, 16),
     });
     if (esito.prestazioni !== undefined || esito.banner) console.log(`Brema: ${JSON.stringify(esito)}`);
   } catch (e) {

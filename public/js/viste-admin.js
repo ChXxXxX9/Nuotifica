@@ -969,7 +969,8 @@ async function inattivi() {
 
 /* ---------- Coppa Brema ---------- */
 
-// config/brema: acceso/spento, gara, nome, fino a quando si vede, Esordienti, tabelle (JSON come caricato).
+// config/brema: acceso/spento, gara, nome, fino a quando si vede, tabelle (JSON come caricato). Le tabelle servono
+// solo al calcolo: qui si caricano, ma non si mostrano e non si scaricano (Parte F7 della Legale).
 // Il controllore, entro un giro (5 minuti), mette il banner in Home e ricalcola la classifica.
 async function brema() {
   caricamento('Carico la Coppa Brema…');
@@ -979,7 +980,7 @@ async function brema() {
   ]);
   if (!qui()) return;
   const c = {
-    attiva: false, gara: '', nome: 'Coppa Brema', fino: '', esordienti: 'senza-posizione', tabelle: '', ...(config ?? {}),
+    attiva: false, gara: '', nome: 'Coppa Brema', fino: '', tabelle: '', ...(config ?? {}),
   };
   const lette = c.tabelle ? leggiTabelle(c.tabelle) : null;
   // Prima le gare con "Brema" nel nome (la gara si riconosce così), poi le altre del Lazio.
@@ -988,7 +989,7 @@ async function brema() {
   if (c.gara && !scelte.some((g) => g.id === c.gara)) scelte.unshift({ id: c.gara, nome: c.gara, dal: '' });
   let tabelleNuove = null;
   disegna(pagina('brema', `
-    <p class="intro">Coppa Brema del Lazio (edizione in corso). Il banner in Home e la sezione si vedono solo quando è accesa; il controllore aggiorna banner e classifica entro 5 minuti da ogni modifica. La classifica si ricalcola da sola quando arrivano risultati nuovi.</p>
+    <p class="intro">Coppa Brema (edizione in corso; per ora le gare del Lazio). Il banner in Home e la sezione si vedono solo quando è accesa; il controllore aggiorna banner e classifica entro 5 minuti da ogni modifica. La classifica si ricalcola da sola quando arrivano risultati nuovi.</p>
     <div class="riquadro-stato ${c.attiva ? 'ok' : ''}" style="margin:8px 0 14px">
       <b>${c.attiva ? 'Accesa' : 'Spenta'}</b>
       <span>${c.attiva ? 'Il banner è in Home per chi ha fatto l\'accesso.' : 'Nessuno vede la sezione (tu sì, dall\'anteprima).'}</span>
@@ -1007,13 +1008,6 @@ async function brema() {
       <label class="campo">Visibile fino al (compreso; vuoto = finché è accesa)
         <input type="date" name="fino" value="${esc(c.fino ?? '')}">
       </label>
-      <label class="campo">Esordienti nella classifica atleti (da decidere con la Legale)
-        <select name="esordienti">
-          <option value="senza-posizione" ${c.esordienti === 'senza-posizione' ? 'selected' : ''}>In fondo, senza posizione</option>
-          <option value="posizione" ${c.esordienti === 'posizione' ? 'selected' : ''}>Con la posizione, come gli altri</option>
-          <option value="esclusi" ${c.esordienti === 'esclusi' ? 'selected' : ''}>Non compaiono</option>
-        </select>
-      </label>
       <fieldset class="campo">
         <legend>Tabelle di punteggio</legend>
         <p class="nota" data-tabelle-stato>${lette?.tabelle ? `Caricate: ${esc(lette.tabelle.nome)} (soglia ${lette.tabelle.soglia}).${lette.errori.length ? ` Attenzione: ${esc(lette.errori.slice(0, 3).join(' '))}` : ''}` : 'Nessuna tabella caricata.'}</p>
@@ -1021,7 +1015,7 @@ async function brema() {
           <button type="button" class="bottone bottone-secondario bottone-piccolo" data-esempio>Scarica il file di esempio</button>
           <label class="bottone bottone-piccolo">Carica il JSON<input type="file" accept=".json,application/json" data-file hidden></label>
         </div>
-        <p class="nota">Per ogni settore (M, F) e per ognuna delle 15 gare: <code>"tabella": [[tempo, punti], …]</code> (con quel tempo o meno si prendono quei punti) oppure <code>{ "base": tempo }</code> (punti = 1000 × (base/tempo)³). Tempi come "1:02.35". Il file di esempio ha numeri inventati: va sostituito con le tabelle della federazione.</p>
+        <p class="nota">Per ogni settore (M, F) e per ognuna delle 15 gare: <code>"tabella": [[tempo, punti], …]</code> (con quel tempo o meno si prendono quei punti) oppure <code>{ "base": tempo }</code> (punti = 1000 × (base/tempo)³). Tempi come "1:02.35". Il file di esempio ha numeri inventati. Le tabelle vere si caricano solo da qui: non si mostrano, non si scaricano e non vanno mai nel repository.</p>
       </fieldset>
       <p class="errore" data-errore hidden></p>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -1053,7 +1047,6 @@ async function brema() {
         nome: f.nome.value.trim() || 'Coppa Brema',
         gara: f.gara.value,
         fino: f.fino.value,
-        esordienti: f.esordienti.value,
         ...(tabelleNuove ? { tabelle: tabelleNuove } : {}),
         ...extra,
       };

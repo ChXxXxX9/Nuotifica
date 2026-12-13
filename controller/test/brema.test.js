@@ -5,7 +5,9 @@ import {
   leggiTabelle, puntiTabella, puntiBrema, calcolaBrema, documentoBrema, leggiPrestazioni, classificaAtleti,
   posizioniSquadre, ESEMPIO_TABELLE, PROGRAMMA, tempoMs,
 } from '../src/brema.js';
-import { aggiornaBrema, bannerBrema, righeDaDocumenti } from '../src/giro-brema.js';
+import {
+  aggiornaBrema, bannerBrema, righeDaDocumenti, nascondi,
+} from '../src/giro-brema.js';
 
 const { tabelle: ESEMPIO } = leggiTabelle(ESEMPIO_TABELLE);
 
@@ -29,8 +31,8 @@ test('Brema: punti da formula e da tabella (a scalini o in proporzione), soglia 
   assert.equal(tempoMs('1:02.35'), 62350);
   assert.equal(tempoMs('1\'02"35'), 62350);
   // Formula: tempo uguale alla base = 1000.
-  assert.equal(puntiTabella(ESEMPIO, 'M', '50SL', 19900), 1000);
-  assert.equal(puntiTabella(ESEMPIO, 'M', '50SL', 25000), Math.floor(1000 * (19.9 / 25) ** 3));
+  assert.equal(puntiTabella(ESEMPIO, 'M', '50SL', 20000), 1000);
+  assert.equal(puntiTabella(ESEMPIO, 'M', '50SL', 25000), Math.floor(1000 * (20 / 25) ** 3));
   // Tabella a scalini: con 3:10.00 si prendono i punti di 3:15.00.
   assert.equal(puntiTabella(ESEMPIO, 'M', '4x100SL', tempoMs('3:10.00')), 900);
   assert.equal(puntiTabella(ESEMPIO, 'M', '4x100SL', tempoMs('6:00.00')), 0);
@@ -105,6 +107,13 @@ test('Brema: regole del regolamento (4 gare, un atleta per gara, 10 atleti, squa
   const atl = classificaAtleti(prestazioni);
   assert.equal(atl.find((x) => x.k === 'a1').punti, a1.filter((p) => p.conta).reduce((t, p) => t + p.punti, 0));
   assert.ok(!atl.some((x) => x.n === 'A'));
+  // Chi ha 0 punti in tutto (squalificato, sotto i 300) non è in classifica; squalifica di tipo non chiaro:
+  // totale "provvisorio".
+  assert.ok(!atl.some((x) => x.k === 'a4' || x.k === 'a6'));
+  assert.equal(sqA.provvisorio, true);
+  assert.equal(squadre.M.find((x) => x.s === 'B').provvisorio, undefined);
+  // Atleti nascosti: fuori dalla classifica degli atleti (anche se nascosti dopo il calcolo).
+  assert.ok(!classificaAtleti(prestazioni, (k) => k === 'a1').some((x) => x.k === 'a1'));
 });
 
 test('Brema: documento compatto (senza liste dentro liste) e ritorno', () => {
@@ -182,4 +191,36 @@ test('Brema: giro del controllore (banner, ricalcolo solo quando serve)', async 
   const spenta = await aggiornaBrema({ db, config: config(), adesso: '2026-12-20T10:15:00Z', oggi: '2026-12-20', log: () => {} });
   assert.equal(spenta.banner, 'spento');
   assert.equal(db.docs.get('meta/gare-diretta').brema, null);
+});
+
+test('Brema: atleti nascosti, anche dopo la gara e a sezione spenta (punti alla squadra, niente nome)', async () => {
+  const righe = [riga({ s: 'A', k: 'uno-2008', n: 'Atleta Uno', c: '50SL', t: 24000 }), riga({ s: 'A', k: 'due-2007', n: 'Atleta Due', c: '100SL', t: 52000 })];
+  const nascoste = nascondi(righe, (k) => k === 'uno-2008');
+  assert.equal(nascoste[0].k, null);
+  assert.equal(nascoste[0].n, 'Atleta nascosto');
+  assert.equal(nascoste[1].n, 'Atleta Due');
+  const calcolo = calcolaBrema({ righe: nascoste, tabelle: ESEMPIO });
+  const sq = calcolo.squadre.M[0];
+  assert.equal(sq.punti, calcolo.prestazioni.reduce((t, p) => t + p.punti, 0));
+  assert.ok(!classificaAtleti(calcolo.prestazioni).some((a) => a.n === 'Atleta nascosto'));
+
+  const categoria = {
+    sede: 'Piscina A', sx: 'M', nome: 'Assoluti maschi',
+    eventi: [{ c: '50SL', b: [{ r: [{ n: 'Atleta Uno', k: 'uno-2008', s: 'A', y: 2008, t: 24000 }] }] }],
+  };
+  const db = dbFinto({
+    'config/brema': { attiva: false, gara: 'lbrema', tabelle: JSON.stringify(ESEMPIO_TABELLE), versione: 'v1', calcolato: 'v1', firmaNascosti: 'f0', pubblicato: 'null' },
+    'meta/gare-diretta': { gare: [] },
+    'gare/lbrema': { nome: 'Coppa Brema', sedi: ['Piscina A'] },
+    'gare/lbrema/categorie/aa~m': categoria,
+  });
+  // Sezione spenta, nessuna novità: niente da fare.
+  await aggiornaBrema({ db, config: db.docs.get('config/brema'), firmaNascosti: 'f0', log: () => {} });
+  assert.equal(db.docs.get('brema/classifica'), undefined);
+  // Un atleta viene nascosto: si ricalcola anche a sezione spenta, e il nome sparisce.
+  await aggiornaBrema({ db, config: db.docs.get('config/brema'), firmaNascosti: 'f1', eNascosto: (k) => k === 'uno-2008', log: () => {} });
+  const doc = db.docs.get('brema/classifica');
+  assert.ok(doc.p.every((x) => !x.includes('Atleta Uno') && !x.includes('uno-2008')));
+  assert.equal(doc.squadre.M[0].punti > 0, true);
+  assert.equal(db.docs.get('config/brema').firmaNascosti, 'f1');
 });

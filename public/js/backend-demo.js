@@ -150,14 +150,18 @@ function bremaDemo() {
     for (const sx of ['M', 'F']) {
       const quanti = 7 + (i % 4);
       const atleti = Array.from({ length: quanti }, (_, j) => ({
-        n: `${nomi[sx][(i + j) % 10]} ${cognomi[(i * 3 + j) % 12]}`, y: 2004 + ((i + j) % 10), k: `demo-${s}-${sx}-${j}`.toLowerCase().replace(/\s+/g, '-'),
+        n: `${nomi[sx][(i + j) % 10]} ${cognomi[(i * 3 + j) % 12]}`, y: 2005 + ((i + j) % 11), k: `demo-${s}-${sx}-${j}`.toLowerCase().replace(/\s+/g, '-'),
       }));
       const individuali = PROGRAMMA[sx].filter((c) => !c.includes('x'));
       individuali.forEach((c, g) => {
         const a = atleti[g % atleti.length];
         const t = Math.round(base[c] * (sx === 'F' ? 1.1 : 1) * forza * (1 + caso() * 0.12) * 1000 / 10) * 10;
         const x = caso() < 0.03 ? 'Squalificato' : null;
-        righe.push({ sede, sx, c, staffetta: false, t: x ? null : t, x, k: a.k, n: a.n, s, y: a.y, cat: a.y >= 2012 ? 'Esordienti A' : 'Assoluti' });
+        // (un atleta nascosto, per vedere "Atleta nascosto": senza chiave e senza nome, i punti contano per la squadra)
+        const nascosto = i === 1 && sx === 'F' && g === 2;
+        righe.push({
+          sede, sx, c, staffetta: false, t: x ? null : t, x, k: nascosto ? null : a.k, n: nascosto ? 'Atleta nascosto' : a.n, s, y: nascosto ? null : a.y, cat: a.y >= 2014 ? 'Esordienti A' : 'Assoluti',
+        });
       });
       for (const c of ['4x100MI', '4x100SL']) {
         const t = Math.round(base[c] * (sx === 'F' ? 1.1 : 1) * forza * (1 + caso() * 0.08) * 100) * 10;
@@ -169,16 +173,15 @@ function bremaDemo() {
   const calcolo = calcolaBrema({ righe, tabelle });
   bremaDemoCache = {
     ...documentoBrema({
-      calcolo, gara: 'lbrema-demo', sedi, nome: 'Coppa Brema 2026 · Lazio', adesso: new Date(ora - 12 * 60_000), tabelle,
+      calcolo, gara: 'lbrema-demo', sedi, nome: 'Coppa Brema 2026', adesso: new Date(ora - 12 * 60_000), tabelle,
     }),
-    esordienti: 'senza-posizione',
     tabelleNome: tabelle.nome,
     soglia: tabelle.soglia,
   };
   return bremaDemoCache;
 }
 let configBremaDemo = {
-  attiva: true, gara: 'lbrema-demo', nome: 'Coppa Brema 2026 · Lazio', fino: '', esordienti: 'senza-posizione', tabelle: JSON.stringify(ESEMPIO_TABELLE),
+  attiva: true, gara: 'lbrema-demo', nome: 'Coppa Brema 2026', fino: '', tabelle: JSON.stringify(ESEMPIO_TABELLE),
 };
 
 function recordDemo() {

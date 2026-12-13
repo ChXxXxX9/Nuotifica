@@ -39,8 +39,18 @@ export function righeDaDocumenti(docs) {
   return righe;
 }
 
+/**
+ * Atleti nascosti (Parte F della Legale): nella classifica restano i loro punti per la squadra, ma senza nome
+ * e senza chiave ("Atleta nascosto"), anche se vengono nascosti dopo la gara o a sezione spenta.
+ */
+export function nascondi(righe, eNascosto = () => false) {
+  return righe.map((r) => (r.k && eNascosto(r.k) ? { ...r, k: null, n: NOME_NASCOSTO, y: null } : r));
+}
+const NOME_NASCOSTO = 'Atleta nascosto';
+
 export async function aggiornaBrema({
   db, config, toccate = [], adesso = new Date().toISOString(), oggi = adesso.slice(0, 10), log = console.log,
+  eNascosto = () => false, firmaNascosti = '',
 }) {
   if (!config) return { saltato: true };
   const esito = {};
@@ -57,7 +67,8 @@ export async function aggiornaBrema({
   // 2. Classifica: solo se serve.
   if (!config.gara || !config.tabelle) return esito;
   const versione = String(config.versione ?? '');
-  const serve = toccate.includes(config.gara) || config.calcolato !== versione;
+  // (anche quando cambiano gli atleti nascosti: spariscono anche dalla Brema, accesa o spenta)
+  const serve = toccate.includes(config.gara) || config.calcolato !== versione || (config.firmaNascosti ?? '') !== firmaNascosti;
   if (!serve) return esito;
   const { tabelle, errori } = leggiTabelle(config.tabelle);
   if (!tabelle) {
@@ -72,15 +83,17 @@ export async function aggiornaBrema({
     log('Brema: la gara scelta in Admin non c\'è (ancora).');
     return esito;
   }
-  const righe = righeDaDocumenti(docs);
+  const righe = nascondi(righeDaDocumenti(docs), eNascosto);
   const calcolo = calcolaBrema({ righe, tabelle });
   const doc = documentoBrema({
     calcolo, gara: config.gara, sedi: gara.sedi ?? [], nome: config.nome || gara.nome, adesso: comeData(adesso), tabelle,
   });
   await db.scrivi('brema/classifica', {
-    ...doc, versione, tabelleNome: tabelle.nome, soglia: tabelle.soglia, esordienti: config.esordienti || 'senza-posizione',
+    ...doc, versione, tabelleNome: tabelle.nome, soglia: tabelle.soglia,
   });
-  if (config.calcolato !== versione) await db.aggiorna('config/brema', { calcolato: versione });
+  if (config.calcolato !== versione || (config.firmaNascosti ?? '') !== firmaNascosti) {
+    await db.aggiorna('config/brema', { calcolato: versione, firmaNascosti });
+  }
   esito.prestazioni = calcolo.prestazioni.length;
   esito.squadre = calcolo.squadre.M.length + calcolo.squadre.F.length;
   log(`Brema: ${esito.prestazioni} prestazioni, ${esito.squadre} squadre (${docs.length} documenti letti).`);

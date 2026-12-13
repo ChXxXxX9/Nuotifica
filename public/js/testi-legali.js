@@ -10,7 +10,9 @@ const mail = `<a href="mailto:${esc(CONFIG.contatto)}">${esc(CONFIG.contatto)}</
 const link = (pagina, testo) => `<a href="#/${pagina}">${testo}</a>`;
 // "Ultimo aggiornamento": Privacy = giorno dell'ultimo cambio pubblicato (Parti D, E1 ed E3 con la sezione
 // Record, tutte il 29/11); Termini = giorno della Parte D.
-const DATA_PRIVACY = '29 novembre 2026';
+// Coppa Brema (Parte F, 13/12): la data della Privacy è il giorno in cui la sezione va online (da aggiornare qui
+// se si pubblica un altro giorno).
+const DATA_PRIVACY = '13 dicembre 2026';
 const DATA_TERMINI = '29 novembre 2026';
 
 // Appendice 1: la tabella diventa un elenco di schede (stesse informazioni).
@@ -60,7 +62,7 @@ const privacy = () => `
   <p>Sul tuo dispositivo Cloro salva copie dei dati e le tue preferenze, solo per aprirsi più in fretta e funzionare anche con poca rete. Per proteggere l'app, reCAPTCHA salva anche un cookie tecnico (_GRECAPTCHA), necessario alla sua analisi. Sono dati tecnici: non usiamo cookie di profilazione né strumenti di statistica, e non serve il tuo consenso. Non facciamo pubblicità e non vendiamo né cediamo i dati a nessuno.</p>
 
   <h2>4. Gli atleti</h2>
-  <p><strong>Quali dati.</strong> Nome e cognome, anno di nascita, sesso, società, regione o comitato, gare nuotate con tempi, parziali, posizioni, batteria, corsia ed esito. Da questi dati Cloro calcola punti World Aquatics, personali e stagionali, Indice Cloro (anche nelle squadre), Indice annata, posizioni in classifica e tempi limite raggiunti. Per calcolare l'Indice Cloro e l'Indice annata confronta i tempi con quelli degli altri atleti d'Italia, per esempio con i migliori della stessa età. Per la sezione Record, anche di atleti stranieri: nome, nazionalità o società, tempo, data e luogo dei record mondiali, europei e italiani, assoluti e di categoria.</p>
+  <p><strong>Quali dati.</strong> Nome e cognome, anno di nascita, sesso, società, regione o comitato, gare nuotate con tempi, parziali, posizioni, batteria, corsia ed esito. Da questi dati Cloro calcola punti World Aquatics, personali e stagionali, Indice Cloro (anche nelle squadre), Indice annata, posizioni in classifica, tempi limite raggiunti e, durante la Coppa Brema, i punti Brema. Per calcolare l'Indice Cloro e l'Indice annata confronta i tempi con quelli degli altri atleti d'Italia, per esempio con i migliori della stessa età. Per la sezione Record, anche di atleti stranieri: nome, nazionalità o società, tempo, data e luogo dei record mondiali, europei e italiani, assoluti e di categoria.</p>
   <p><strong>Da dove vengono.</strong> Da risultati, classifiche ed elenchi (ammessi, start list, iscritti) pubblicati online da federazioni, comitati e organizzatori delle gare, e dalle liste dei record pubblicate da federazioni e organismi internazionali del nuoto: fonti accessibili al pubblico. Se ce lo chiedi, ti diciamo da quali fonti vengono i tuoi dati.</p>
   <p><strong>Perché.</strong> Per permettere a nuotatori, famiglie, allenatori e appassionati di consultare in un unico posto risultati, progressi e classifiche, e di ricevere notifiche sugli atleti che seguono.</p>
   <p><strong>Base giuridica.</strong> Il legittimo interesse di Cloro e dei suoi utenti a informarsi sullo sport (art. 6.1.f GDPR). Lo abbiamo valutato tenendo conto dei diritti degli atleti, con attenzione particolare ai minori, e abbiamo scelto queste protezioni:</p>
@@ -257,6 +259,11 @@ const domande = () => {
     titolo: 'Record',
     corpo: `<h3>Cosa sono i record?</h3>
     <p>Sono i record mondiali, europei e italiani, assoluti e di categoria, presi dalle liste ufficiali. Cloro li aggiorna appena escono, e un record nuovo ha la scritta "NUOVO" per 5 giorni. Fanno fede solo le liste ufficiali.</p>`,
+  }, {
+    id: 'brema',
+    titolo: 'Coppa Brema',
+    corpo: `<h3>Cos'è la sezione Coppa Brema?</h3>
+    <p>Durante la Coppa Brema del Lazio, Cloro mostra i punti di ogni prestazione e le classifiche di squadre e atleti, calcolati con i tempi della diretta e le tabelle di punteggio della manifestazione. Non sono ufficiali e possono cambiare: fa fede solo la classifica ufficiale, che esce dopo le verifiche. La sezione resta aperta per tutta la manifestazione e qualche giorno dopo.</p>`,
   }, {
     id: 'errori',
     titolo: 'Errori e privacy',
