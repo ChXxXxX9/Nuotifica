@@ -33,11 +33,18 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/esiti"
           node misura/sonda-record.mjs "$RUNNER_TEMP/esiti"
-      - name: Schede da ripulire (RIPARA=1 scrive)
+      - name: Schede da ripulire (spenta)
+        if: false
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           RIPARA: '0'
         run: node misura/ripara-schede.mjs "$RUNNER_TEMP/esiti"
+      - name: Coppa Brema nella diretta (solo la fonte, nessuna lettura di Firestore)
+        env:
+          FONTI: ${{ secrets.FONTI }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/esiti"
+          node misura/brema.mjs "$RUNNER_TEMP/esiti"
       - name: Playwright
         if: false
         working-directory: misura
