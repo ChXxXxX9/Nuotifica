@@ -16,6 +16,8 @@ import { leggiAtletaItalia } from '../controller/src/dati-italia.js';
 import { stagione, leggiPrimato } from '../controller/src/gare.js';
 
 const SCRIVI = process.env.RIPARA === '1';
+// Secondo giro (10:05): solo le gare già rilette dopo il primo giro, per allineare i badge. Legge poco.
+const SOLO_RILETTE = process.env.SOLO_RILETTE === '1';
 const IMPRONTE = ['14a98f8baf6e87d9a2de', '3f81b02ca16a44790511'];
 const cartella = process.argv[2] ?? 'esiti';
 mkdirSync(cartella, { recursive: true });
@@ -34,14 +36,20 @@ const valore = (x) => `${x.t ?? x.x ?? ''}`;
 const live = (await db.leggi('meta/live')) ?? {};
 const gare = new Map(); // id -> { righe: Map("k|c|valore" -> n), ids: Map(id -> { v, k }), vasca, tipo }
 const chiavi = new Set();
-const attivi = new Set(); // atleti in gare di ieri (la scheda si rilegge subito prima di scriverla)
+const attivi = new Set(); // (solo per l'esito) atleti in gare di ieri
 let saltate = 0;
+const rilette = new Set();
+if (SOLO_RILETTE) {
+  const lavori = await db.leggiTanti(Object.keys(live.gare ?? {}).map((id) => `lavori/ripara-${id}`.slice(0, 400)));
+  for (const [percorso, l] of lavori) if (l?.stato === 'fatto') rilette.add(percorso.slice('lavori/ripara-'.length));
+}
 for (const [id, g] of Object.entries(live.gare ?? {})) {
   // Le gare di oggi le tiene in ordine il controllore mentre le legge: qui non si toccano.
   if ((g.al ?? '') >= oggi) {
     saltate++;
     continue;
   }
+  if (SOLO_RILETTE && !rilette.has(id)) { saltate++; continue; }
   const sedi = g.sedi ?? [];
   const stati = sedi.length ? await db.leggiTanti(sedi.map((sd) => `stato-live/${sd}`)) : new Map();
   const docs = await db.elenca(`gare/${id}/categorie`).catch(() => null);
@@ -163,8 +171,10 @@ function sistema(k, r) {
 }
 
 const schede = await db.leggiTanti([...chiavi].map((k) => `atleti/${k}`));
+let letture = 0; // (solo per l'esito: schede lette)
+letture += schede.size;
 const uscita = {
-  scrivi: SCRIVI, gare: gare.size, saltate, atleti: chiavi.size, attivi: attivi.size, schede: 0, tolti: 0, rinominati: 0, aggiornati: 0, badge: 0, dateSistemate: 0, primati: 0, lavori: 0,
+  scrivi: SCRIVI, soloRilette: SOLO_RILETTE, rilette: rilette.size, gare: gare.size, saltate, atleti: chiavi.size, attivi: attivi.size, schede: 0, tolti: 0, rinominati: 0, aggiornati: 0, badge: 0, dateSistemate: 0, primati: 0, lavori: 0,
   date1970: {}, perGara: {}, tipi: {}, tipiPerGara: {}, dettaglio: [], verifiche: [],
 };
 for (const [, doc] of schede) {
@@ -179,8 +189,9 @@ for (const [percorso, letta] of schede) {
   const k = percorso.slice(7);
   if (!letta?.r?.length) continue;
   if (!sistema(k, letta.r).cambia) continue;
-  // (riletta subito prima di scriverla: nel frattempo il controllore può aver aggiunto un risultato)
+  // (riletta subito prima di scriverla: un risultato di oggi può arrivare in qualsiasi momento)
   const doc = SCRIVI ? await db.leggi(percorso) : letta;
+  if (SCRIVI) letture++;
   if (!doc?.r) continue;
   const esito = sistema(k, doc.r);
   if (!esito.cambia) continue;
@@ -280,4 +291,5 @@ for (const k of [...chiavi].filter((x) => IMPRONTE.includes(impronta(x)))) {
 writeFileSync(`${cartella}/ripara-schede.json`, JSON.stringify(uscita, null, 1));
 const date1970 = Object.values(uscita.date1970).reduce((a, b) => a + b, 0);
 console.log(`Tolti per tipo: ${JSON.stringify(uscita.tipi)}.`);
+console.log(`Schede lette: ${letture}; atleti in gare di ieri: ${attivi.size}${SOLO_RILETTE ? `; gare rilette: ${rilette.size}` : ''}.`);
 console.log(`Scrive: ${SCRIVI ? 'sì' : 'no'}; gare: ${uscita.gare} (saltate ${saltate}); atleti: ${uscita.atleti}; schede da sistemare: ${uscita.schede}; risultati tolti: ${uscita.tolti}; id aggiornati: ${uscita.rinominati}; tempi corretti nella scheda: ${uscita.aggiornati}; badge allineati: ${uscita.badge}; date sistemate: ${uscita.dateSistemate}; primati cambiati: ${uscita.primati}; gare da rileggere: ${uscita.lavori}; date prima del 2000: ${date1970}.`);
