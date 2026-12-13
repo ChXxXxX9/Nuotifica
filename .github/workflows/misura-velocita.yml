@@ -18,7 +18,7 @@ concurrency:
 jobs:
   misura:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
         with:
@@ -45,6 +45,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/esiti"
           node misura/brema.mjs "$RUNNER_TEMP/esiti"
+          node misura/brema-fin.mjs "$RUNNER_TEMP/esiti"
       - name: Playwright
         if: false
         working-directory: misura
