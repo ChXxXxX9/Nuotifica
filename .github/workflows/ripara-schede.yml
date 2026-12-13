@@ -8,7 +8,7 @@ name: Ripulitura delle schede (una volta)
 on:
   # Spostata da Christian (13/12 alle 7:51): niente ripulitura domenica, giorno di gare.
   schedule:
-    - cron: '10 8 13 12 *'   # domenica 9:10: elenco delle schede per l'avviso (solo lettura)
+    # (elenco per l'avviso: lanciato a mano domenica alle 9:20, la partenza delle 9:10 era in ritardo)
     - cron: '5 0 14 12 *'    # lunedì 1:05: ripulitura (se nel giorno di Firestore c'è spazio)
     - cron: '5 2 14 12 *'    # lunedì 3:05: secondo giro, badge delle gare rilette
     - cron: '5 8 14 12 *'    # lunedì 9:05: di riserva (giorno di Firestore nuovo)
