@@ -434,6 +434,22 @@ test('gare di tutta Italia: un giro salva la gara e le schede (gara del Lazio)',
     assert.match(String(db.docs.get('meta/italia').fatte[altra.id]), /^vuota/);
     assert.equal(db.docs.get('meta/gare-italia').gare.find((g) => g.id === altra.id).senza, true);
   }
+  // Gara mai letta, finita da più di 60 giorni (per esempio a inizio stagione): si legge lo stesso.
+  const st2 = db.docs.get('meta/italia');
+  const vecchia = Object.values(st2.gare).find((g) => !st2.fatte[g.id] || st2.fatte[g.id] === 'x');
+  assert.ok(vecchia);
+  {
+    st2.prove = {};
+    for (const g of Object.values(st2.gare)) if (g.id !== vecchia.id && st2.fatte[g.id] !== true) st2.fatte[g.id] = st2.fatte[g.id] || 'x';
+    delete st2.fatte[vecchia.id];
+    db.docs.set('meta/italia', st2);
+    const tardi = await aggiornaNazionali({
+      db, fonti: { naz: 'N?x=1' }, scarica, adesso: `${piuGiorniTest(vecchia.al, 70)}T10:00:00Z`, log: () => {},
+    });
+    assert.equal(tardi.lette, 1);
+    assert.ok(!/^(errore|vuota)/.test(String(db.docs.get('meta/italia').fatte[vecchia.id])));
+    assert.ok(db.docs.get('meta/gare-italia').gare.some((g) => g.id === vecchia.id && g.conta !== undefined));
+  }
 });
 
 function piuGiorniTest(iso, n) {

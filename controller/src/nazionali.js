@@ -123,9 +123,11 @@ const PAUSA = 250;
 const pausa = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const ORE_CALENDARIO = 6;
 const GIORNI_INDIETRO = 21;
-// Gare finite non ancora lette: si riprovano fino a 60 giorni dopo, ogni 6 ore, anche se il calendario non dice
-// "Risultati" (non è affidabile: molte gare hanno le classifiche senza quella scritta).
-const GIORNI_RECUPERO = 60;
+// Gare finite non ancora lette: si riprovano ogni 6 ore, anche se il calendario non dice "Risultati" (non è
+// affidabile: molte gare hanno le classifiche senza quella scritta), per tutta la stagione: fino a 150 giorni dopo
+// (dal 13/12; con 60 giorni le gare dell'11-12 ottobre restavano "in arrivo" per sempre). Nell'elenco si tengono
+// almeno altrettanti giorni.
+const GIORNI_RECUPERO = 150;
 const ORE_RIPROVA = 6;
 // Senza classifiche dopo 14 giorni: "nessun risultato pubblicato" (niente più "in arrivo" per sempre).
 const GIORNI_SENZA = 14;
@@ -166,7 +168,7 @@ export async function aggiornaNazionali({
       if (!voci.length || voci[voci.length - 1].dal > piuGiorni(oggi, GIORNI_AVANTI)) break;
     }
     if (elenco.size) {
-      const limite = piuGiorni(oggi, -GIORNI_INDIETRO * 3);
+      const limite = piuGiorni(oggi, -Math.max(GIORNI_INDIETRO * 3, GIORNI_RECUPERO));
       for (const [id, g] of Object.entries(stato.gare)) if (g.al < limite) delete stato.gare[id];
       for (const v of elenco.values()) {
         if (v.al < limite || v.dal > piuGiorni(oggi, GIORNI_AVANTI)) continue;
