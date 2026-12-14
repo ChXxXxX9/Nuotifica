@@ -19,7 +19,6 @@ import { riempiAnnata } from './annata.js';
 import { tastoInfo } from './spiegazioni.js';
 import { riferimentiIndice, indiceAtleta, esordienteIndice } from './indice-uso.js';
 import { preparaEtichette, etichetteLimiti, htmlEtichette } from './etichette-limiti.js';
-import { avvisoScheda, htmlAvvisoScheda } from './avviso-schede.js';
 
 export const MAX_SEGUITI = 10;
 
@@ -368,7 +367,6 @@ export async function vistaAtleta(k) {
   // I riferimenti dell'Indice Cloro e le etichette dei tempi limite arrivano insieme alla scheda, non dopo.
   const rifIndice = riferimentiIndice().catch(() => null);
   const etichettePronte = preparaEtichette();
-  const avvisoPronto = avvisoScheda(k).catch(() => null);
   let a;
   try {
     a = await leggiAtleta(k);
@@ -415,7 +413,7 @@ export async function vistaAtleta(k) {
   const aperti = new Set();
   const st = stagioneCorrente();
   // Indice Cloro della stagione in corso (se non ha ancora tempi, quello della scorsa), per tutti, Esordienti compresi.
-  const [rif, , avviso] = await Promise.all([rifIndice, etichettePronte, avvisoPronto]);
+  const [rif] = await Promise.all([rifIndice, etichettePronte]);
   const indice = indiceAtleta(risultati, a, rif);
   if (!qui()) return;
   // Etichette dei tempi limite di un tempo dell'atleta (es. "Italiani").
@@ -535,7 +533,6 @@ export async function vistaAtleta(k) {
           </div>
           ${esordiente ? '<p class="nota nota-esordienti">Gli Esordienti non entrano nelle classifiche dell\'Indice.</p>' : ''}
         </section>
-        ${htmlAvvisoScheda(avviso)}
 
         ${sezioneLimiti()}
         ${seguito ? sezioneObiettivi() : ''}

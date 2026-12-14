@@ -1611,18 +1611,6 @@ p.periodo-limite { margin: -4px 0 8px; font-size: 13px; }
 @media (max-width: 420px) {
   .cifre:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-/* Avviso temporaneo nelle schede da sistemare (13-14/12/2026). */
-.avviso-scheda {
-  margin: 0 0 16px;
-  padding: 12px 14px;
-  border-radius: 14px;
-  border: 1px solid var(--stato-corso);
-  background: color-mix(in srgb, var(--stato-corso) 12%, transparent);
-  color: var(--tenue-2);
-  font-size: 14px;
-  line-height: 1.45;
-}
-.avviso-scheda b { color: var(--testo); }
 .avviso-preparazione {
   display: flex;
   align-items: center;
