@@ -30,6 +30,22 @@ mkdirSync(cartella, { recursive: true });
 const account0 = leggiAccountServizio(process.env.FIREBASE_SERVICE_ACCOUNT);
 const db0 = creaFirestore(creaClientGoogle(creaGestoreToken(account0)), account0.project_id);
 const segno = (await db0.leggi('meta/ripara-schede')) ?? {};
+// lavoro (a mano, 14/12): "Rileggi la gara" per una gara senza risultati tolti ma con PB e SB calcolati sui
+// primati di prima della ripulitura (la Brema del 13/12); poi "rilette" allinea i badge anche lì.
+if (MODO === 'lavoro') {
+  const live = (await db0.leggi('meta/live')) ?? {};
+  let n = 0;
+  for (const id of String(process.env.GARE ?? '').split(',').map((x) => x.trim()).filter(Boolean)) {
+    const g = live.gare?.[id];
+    if (!g || (g.al ?? '') >= new Date().toISOString().slice(0, 10)) continue;
+    const pl = `lavori/ripara-${id}`.slice(0, 400);
+    if (await db0.leggi(pl)) continue;
+    await db0.scrivi(pl, { tipo: 'gara', gara: id, stato: 'da-fare', creato: comeData(new Date().toISOString()) });
+    n++;
+  }
+  console.log(`Gare da rileggere aggiunte: ${n}.`);
+  process.exit(0);
+}
 if (MODO === 'riserva') MODO = !segno.primo ? 'ripara' : !segno.secondo ? 'rilette' : 'niente';
 if ((MODO === 'ripara' && segno.primo) || (MODO === 'rilette' && segno.secondo)) MODO = 'niente';
 if (MODO === 'rilette' && !segno.primo) MODO = 'niente';

@@ -15,8 +15,11 @@ on:
   workflow_dispatch:
     inputs:
       modo:
-        description: 'elenco, ripara, rilette, riserva o prova'
+        description: 'elenco, ripara, rilette, riserva, lavoro o prova'
         default: 'prova'
+      gare:
+        description: 'solo per lavoro: id delle gare, separati da virgole'
+        default: ''
 
 permissions:
   contents: write
@@ -60,6 +63,7 @@ jobs:
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           MODO: ${{ steps.giorno.outputs.modo }}
+          GARE: ${{ github.event.inputs.gare }}
         run: |
           mkdir -p "$RUNNER_TEMP/esiti"
           node strumenti/ripara-schede.mjs "$RUNNER_TEMP/esiti"
