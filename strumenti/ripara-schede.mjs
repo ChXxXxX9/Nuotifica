@@ -23,6 +23,9 @@ import { giornoQuota } from '../controller/src/tempi.js';
 //  - rilette (lunedì 3:05): secondo giro, solo le gare già rilette (badge), se c'è spazio;
 //  - riserva (lunedì 9:05, giorno di Firestore nuovo): fa quello che di notte non si è potuto fare.
 //  - prova: conta soltanto.
+//  - rilette2 (a mano, 15/12): rifà il giro dei badge delle gare rilette (il 14/12 era partito prima che il
+//            controllore finisse di rileggere 3 sedi) e conta, solo in lettura, i doppioni rimasti nelle gare in
+//            diretta più vecchie, che la ripulitura non toccava. Legge tutte le schede una volta sola.
 let MODO = process.env.MODO || 'prova';
 const IMPRONTE = ['14a98f8baf6e87d9a2de', '3f81b02ca16a44790511'];
 const cartella = process.argv[2] ?? 'esiti';
@@ -47,14 +50,14 @@ if (MODO === 'lavoro') {
   process.exit(0);
 }
 if (MODO === 'riserva') MODO = !segno.primo ? 'ripara' : !segno.secondo ? 'rilette' : 'niente';
-if ((MODO === 'ripara' && segno.primo) || (MODO === 'rilette' && segno.secondo)) MODO = 'niente';
-if (MODO === 'rilette' && !segno.primo) MODO = 'niente';
+if ((MODO === 'ripara' && segno.primo) || (MODO === 'rilette' && segno.secondo) || (MODO === 'rilette2' && segno.terzo)) MODO = 'niente';
+if ((MODO === 'rilette' || MODO === 'rilette2') && !segno.primo) MODO = 'niente';
 if (MODO === 'niente') {
   console.log('Niente da fare (già fatta, o primo giro non ancora fatto).');
   process.exit(0);
 }
 // Spazio nel giorno di Firestore (scritture del controllore e delle graduatorie; 20.000 al giorno).
-if (MODO === 'ripara' || MODO === 'rilette') {
+if (MODO === 'ripara' || MODO === 'rilette' || MODO === 'rilette2') {
   const giorno = giornoQuota(new Date().toISOString());
   const [b, bg] = [...(await db0.leggiTanti(['meta/budget', 'meta/budget-grad'])).values()].map((x) => x ?? {});
   const scritte = (b.giorno === giorno ? b.scritture ?? 0 : 0) + (bg.giorno === giorno ? bg.scritture ?? 0 : 0);
@@ -66,9 +69,10 @@ if (MODO === 'ripara' || MODO === 'rilette') {
     process.exit(0);
   }
 }
-const SCRIVI = MODO === 'ripara' || MODO === 'rilette';
+const SCRIVI = MODO === 'ripara' || MODO === 'rilette' || MODO === 'rilette2';
 // Secondo giro: solo le gare già rilette dopo il primo giro, per allineare i badge. Legge poco.
-const SOLO_RILETTE = MODO === 'rilette';
+const SOLO_RILETTE = MODO === 'rilette' || MODO === 'rilette2';
+const TUTTE = MODO === 'rilette2';
 const ELENCO = MODO === 'elenco';
 const account = leggiAccountServizio(process.env.FIREBASE_SERVICE_ACCOUNT);
 const chiama = creaClientGoogle(creaGestoreToken(account));
@@ -219,12 +223,42 @@ function sistema(k, r) {
   };
 }
 
-const schede = await db.leggiTanti([...chiavi].map((k) => `atleti/${k}`));
+// rilette2: tutte le schede in una volta (servono per contare i doppioni vecchi), da cui si prendono anche
+// quelle degli atleti delle gare rilette.
+const tutte = TUTTE ? await db.elenca('atleti') : [];
+const schede = TUTTE
+  ? new Map(tutte.filter((d) => chiavi.has(d.id)).map(({ id, ...d }) => [`atleti/${id}`, d]))
+  : await db.leggiTanti([...chiavi].map((k) => `atleti/${k}`));
 let letture = 0; // (solo per l'esito: schede lette)
-letture += schede.size;
+letture += TUTTE ? tutte.length : schede.size;
+// Doppioni rimasti nelle gare in diretta (soprattutto le più vecchie, non più nell'elenco): stessa gara, gara nuotata,
+// tempo e data, id diversi. Solo conti.
+const vecchiDoppioni = { schede: 0, doppioni: 0, gare: {}, mesi: {}, conBadge: 0, nellElenco: 0 };
+for (const d of tutte) {
+  const gruppi = new Map();
+  for (const x of d.r ?? []) {
+    if (!x?.g || !String(x.g).startsWith('l') || !String(x.i ?? '').startsWith(`${x.g}|`)) continue;
+    const chiave = [x.g, x.c, x.v, valore(x), x.d].join('|');
+    if (!gruppi.has(chiave)) gruppi.set(chiave, []);
+    gruppi.get(chiave).push(x);
+  }
+  let suoi = 0;
+  for (const xs of gruppi.values()) {
+    if (new Set(xs.map((x) => x.i)).size < 2) continue;
+    const extra = xs.length - 1;
+    suoi += extra;
+    const g = xs[0].g;
+    vecchiDoppioni.gare[g] = (vecchiDoppioni.gare[g] ?? 0) + extra;
+    const mese = String(xs[0].d ?? '').slice(0, 7) || '?';
+    vecchiDoppioni.mesi[mese] = (vecchiDoppioni.mesi[mese] ?? 0) + extra;
+    if (xs.some((x) => x.b)) vecchiDoppioni.conBadge++;
+    if (live.gare?.[g]) vecchiDoppioni.nellElenco += extra;
+  }
+  if (suoi) { vecchiDoppioni.schede++; vecchiDoppioni.doppioni += suoi; }
+}
 const uscita = {
   modo: MODO, scrivi: SCRIVI, soloRilette: SOLO_RILETTE, rilette: rilette.size, gare: gare.size, saltate, atleti: chiavi.size, attivi: attivi.size, schede: 0, tolti: 0, rinominati: 0, aggiornati: 0, badge: 0, dateSistemate: 0, primati: 0, lavori: 0,
-  date1970: {}, perGara: {}, tipi: {}, tipiPerGara: {}, dettaglio: [], verifiche: [],
+  date1970: {}, perGara: {}, tipi: {}, tipiPerGara: {}, dettaglio: [], verifiche: [], vecchiDoppioni,
 };
 for (const [, doc] of schede) {
   for (const x of doc?.r ?? []) if (x.d && x.d < '2000') uscita.date1970[x.g ?? '?'] = (uscita.date1970[x.g ?? '?'] ?? 0) + 1;
@@ -351,8 +385,10 @@ if (ELENCO) {
   writeFileSync('public/dati/avviso-schede.json', JSON.stringify({ fino: '2026-12-14T00:30:00Z', c: avviso.c.sort(), d: avviso.d.sort() }));
   console.log(`Avviso: ${avviso.c.length} schede con un tempo sbagliato, ${avviso.d.length} con doppioni, etichette o date.`);
 }
-if (SCRIVI) await db.scrivi('meta/ripara-schede', { ...segno, [MODO === 'ripara' ? 'primo' : 'secondo']: comeData(adesso) });
+if (SCRIVI) await db.scrivi('meta/ripara-schede', { ...segno, [MODO === 'ripara' ? 'primo' : MODO === 'rilette2' ? 'terzo' : 'secondo']: comeData(adesso) });
 const date1970 = Object.values(uscita.date1970).reduce((a, b) => a + b, 0);
 console.log(`Tolti per tipo: ${JSON.stringify(uscita.tipi)}.`);
 console.log(`Schede lette: ${letture}; atleti in gare di ieri: ${attivi.size}${SOLO_RILETTE ? `; gare rilette: ${rilette.size}` : ''}.`);
 console.log(`Modo: ${MODO}. Scrive: ${SCRIVI ? 'sì' : 'no'}; gare: ${uscita.gare} (saltate ${saltate}); atleti: ${uscita.atleti}; schede da sistemare: ${uscita.schede}; risultati tolti: ${uscita.tolti}; id aggiornati: ${uscita.rinominati}; tempi corretti nella scheda: ${uscita.aggiornati}; badge allineati: ${uscita.badge}; date sistemate: ${uscita.dateSistemate}; primati cambiati: ${uscita.primati}; gare da rileggere: ${uscita.lavori}; date prima del 2000: ${date1970}.`);
+if (TUTTE) console.log(`Doppioni nelle gare in diretta più vecchie (solo contati): ${vecchiDoppioni.doppioni} in ${vecchiDoppioni.schede} schede, ${Object.keys(vecchiDoppioni.gare).length} gare (${vecchiDoppioni.nellElenco} in gare ancora nell'elenco); per mese ${JSON.stringify(vecchiDoppioni.mesi)}.`);
+console.log(`Firestore in questa corsa: ${db0.conta.letture + db.conta.letture} letture, ${db0.conta.scritture + db.conta.scritture} scritture.`);
