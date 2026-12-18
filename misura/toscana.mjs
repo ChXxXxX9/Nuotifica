@@ -12,6 +12,39 @@ if (!f.elenco && !f.pagine?.length) {
   process.exit(0);
 }
 const esito = { chiavi: Object.keys(f), richieste: 0, pagine: [] };
+// G1.1 (Parte G della Legale): pagina principale (note legali in fondo) e robots.txt, una richiesta ciascuna.
+if (f.sito) {
+  const base = f.sito.replace(/\/$/, '') + '/';
+  for (const [nome, url] of [['home', base], ['robots', `${base}robots.txt`]]) {
+    esito.richieste++;
+    try {
+      const t = await scarica(url, { tentativi: 1 });
+      writeFileSync(`${uscita}/${nome}.txt`, t);
+      esito[nome] = { ok: true, lunghezza: t.length };
+    } catch (e) {
+      esito[nome] = { ok: false, errore: e.message };
+    }
+  }
+  // Pagine di note legali collegate dalla pagina principale (al massimo 2).
+  try {
+    const { readFileSync } = await import('node:fs');
+    const home = readFileSync(`${uscita}/home.txt`, 'utf8');
+    const legali = [...home.matchAll(/<a\b[^>]*href=["']?([^"' >]+)[^>]*>([\s\S]*?)<\/a>/gi)]
+      .filter((m) => /note\s*legali|condizioni|termini|copyright|disclaimer|privacy|diritti/i.test(`${m[1]} ${m[2].replace(/<[^>]+>/g, '')}`))
+      .map((m) => new URL(m[1], base).href);
+    esito.linkLegali = [...new Set(legali)].length;
+    let i = 0;
+    for (const u of [...new Set(legali)].slice(0, 2)) {
+      esito.richieste++;
+      i++;
+      try {
+        writeFileSync(`${uscita}/legale-${i}.txt`, `${u}\n\n${await scarica(u, { tentativi: 1 })}`);
+      } catch (e) {
+        writeFileSync(`${uscita}/legale-${i}.txt`, `${u}\n\nERRORE ${e.message}`);
+      }
+    }
+  } catch { /* niente pagina principale */ }
+}
 let elenco = '';
 if (f.elenco) {
   esito.richieste++;
@@ -41,4 +74,4 @@ for (const url of candidati.slice(0, 24)) {
   }
 }
 writeFileSync(`${uscita}/toscana.json`, JSON.stringify(esito, null, 1));
-console.log(`Richieste: ${esito.richieste}. Pagine candidate: ${esito.candidati}. Lette: ${n}. Righe per pagina: ${esito.pagine.map((p) => p.righe ?? 'x').join(', ')}.`);
+console.log(`Home: ${esito.home?.ok ? 'sì' : 'no'}. Robots: ${esito.robots?.ok ? 'sì' : 'no'}. Richieste: ${esito.richieste}. Pagine candidate: ${esito.candidati}. Lette: ${n}. Righe per pagina: ${esito.pagine.map((p) => p.righe ?? 'x').join(', ')}.`);
