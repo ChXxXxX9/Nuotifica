@@ -346,6 +346,9 @@ export function creaBackendDemo() {
         ...elenco,
         { id: 'n900001', nome: 'Trofeo d\'inverno', luogo: 'Bologna (BO)', dal: tra(6), al: tra(7), vasca: 50, fonte: 'italia' },
         { id: 'n900002', nome: 'Meeting di Natale', luogo: 'Latina (LT)', dal: tra(20), al: tra(20), vasca: 25, fonte: 'italia' },
+        { id: 'n900004', nome: 'Campionato Italiano Assoluto Invernale', luogo: 'Riccione (RN)', dal: tra(40), al: tra(43), vasca: 50, fonte: 'italia' },
+        { id: 'n900005', nome: 'Trofeo Città di Firenze', luogo: 'Firenze (FI)', dal: tra(-9), al: tra(-9), vasca: 25, fonte: 'italia', regione: 'Toscana', conta: 412 },
+        { id: 'n900006', nome: 'Meeting delle Dolomiti', luogo: 'Bolzano/Bozen (BZ)', dal: tra(-16), al: tra(-16), vasca: 25, fonte: 'italia', regione: 'Comitato Provinciale Alto Adige - Sudtirol', conta: 230 },
         // Gara finita da tempo senza classifiche pubblicate (per esempio una manifestazione promozionale).
         {
           id: 'n900003', nome: 'Giornata promozionale', luogo: 'Frosinone (FR)', dal: tra(-20), al: tra(-20), vasca: 25, fonte: 'italia', senza: true,

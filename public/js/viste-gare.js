@@ -67,57 +67,162 @@ export function cartaGara(g, { li = true, href = null } = {}) {
 const PROVINCE_LAZIO = /\((RM|LT|FR|VT|RI)\)/;
 export const delLazio = (g) => /lazio/i.test(g.regione ?? '') || (g.fonte === 'diretta' && !g.regione) || PROVINCE_LAZIO.test(g.luogo ?? '');
 
+/* ---------- regione di una gara e gare nazionali ---------- */
+
+// Province per regione: le gare del calendario hanno quasi sempre la sigla nel luogo ("Roma (RM)"), anche quando
+// la regione non c'è ancora (si sa solo dopo aver letto i risultati).
+const PROVINCE = {
+  Abruzzo: 'AQ CH PE TE', Basilicata: 'MT PZ', Calabria: 'CS CZ KR RC VV', Campania: 'AV BN CE NA SA',
+  'Emilia-Romagna': 'BO FC FE MO PC PR RA RE RN', 'Friuli Venezia Giulia': 'GO PN TS UD', Lazio: 'FR LT RI RM VT',
+  Liguria: 'GE IM SP SV', Lombardia: 'BG BS CO CR LC LO MB MI MN PV SO VA', Marche: 'AN AP FM MC PU', Molise: 'CB IS',
+  Piemonte: 'AL AT BI CN NO TO VB VC', Puglia: 'BA BR BT FG LE TA', Sardegna: 'CA CI NU OG OR OT SS SU VS',
+  Sicilia: 'AG CL CT EN ME PA RG SR TP', Toscana: 'AR FI GR LI LU MS PI PO PT SI', 'Trentino-Alto Adige': 'BZ TN',
+  Umbria: 'PG TR', "Valle d'Aosta": 'AO', Veneto: 'BL PD RO TV VE VI VR',
+};
+export const REGIONI_GARE = Object.keys(PROVINCE);
+const REGIONE_DI_PROVINCIA = new Map(Object.entries(PROVINCE).flatMap(([r, ps]) => ps.split(' ').map((p) => [p, r])));
+const semplice = (t = '') => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+// (i comitati provinciali di Trento e di Bolzano e la delegazione del Molise hanno nomi propri)
+const NOMI_REGIONE = [
+  ['Trentino-Alto Adige', /trent|alto adige|bolzano|sudtirol/], ['Emilia-Romagna', /emilia|romagna/],
+  ['Friuli Venezia Giulia', /friuli|giulia/], ["Valle d'Aosta", /aosta/],
+  ...REGIONI_GARE.filter((r) => !['Trentino-Alto Adige', 'Emilia-Romagna', 'Friuli Venezia Giulia', "Valle d'Aosta"].includes(r))
+    .map((r) => [r, new RegExp(semplice(r))]),
+];
+
+/** Gare nazionali: quelle con il cronometraggio nazionale in diretta e i campionati italiani (non le loro prove). */
+export function eNazionale(g) {
+  if (g.regione === 'Italia') return true;
+  const n = semplice(g.nome);
+  return /campionat[oi] italian|criteria (nazional|giovanil)|settecolli/.test(n)
+    && !/\bprov[ae]\b|qualificazion|preliminar|ammission|regional/.test(n);
+}
+
+/** Regione di una gara: quella scritta (dal comitato), altrimenti dalla sigla della provincia nel luogo. */
+export function regioneGara(g) {
+  const r = semplice(g.regione);
+  if (r && r !== 'italia') {
+    const trovata = NOMI_REGIONE.find(([, re]) => re.test(r));
+    if (trovata) return trovata[0];
+  }
+  for (const m of String(g.luogo ?? '').matchAll(/\(([A-Z]{2})\)/g)) {
+    if (REGIONE_DI_PROVINCIA.has(m[1])) return REGIONE_DI_PROVINCIA.get(m[1]);
+  }
+  return g.fonte === 'diretta' && !g.regione ? 'Lazio' : null;
+}
+
+/** Dove si guardano le gare: tutta Italia, le gare nazionali o una regione (le nazionali stanno a parte). */
+const nellAmbito = (g, ambito) => (ambito === 'tutte' ? true
+  : ambito === 'nazionali' ? eNazionale(g)
+    : !eNazionale(g) && regioneGara(g) === ambito);
+const testoRicerca = (g) => semplice(`${g.nome} ${g.luogo ?? ''} ${g.sede ?? ''}`);
+
 /* ---------- elenco ---------- */
 
 export async function vistaGare() {
-  const ridisegna = (aggiornamento = false) => {
-    const tutte = perConcentramento(stato.gare);
-    const filtro = memoria('filtro-gare') ?? 'lazio';
-    let corpo;
-    if (!tutte) {
-      corpo = '<p class="caricamento" role="status">Carico le gare…</p>';
-    } else {
-      const gare = tutte.filter((g) => (filtro === 'lazio' ? delLazio(g) : filtro === 'italia' ? !delLazio(g) : true));
-      const adesso = gare.filter((g) => ['live', 'corso'].includes(statoGara(g)));
-      const prossime = gare.filter((g) => statoGara(g) === 'programma').sort((a, b) => a.dal.localeCompare(b.dal));
-      const svolte = gare.filter((g) => statoGara(g) === 'svolta');
-      const perMese = new Map();
-      for (const g of svolte) {
-        const m = mese(g.dal);
-        if (!perMese.has(m)) perMese.set(m, []);
-        perMese.get(m).push(g);
+  const ambitoValido = (a) => a === 'tutte' || a === 'nazionali' || REGIONI_GARE.includes(a);
+  let ambito = memoria('ambito-gare');
+  if (!ambitoValido(ambito)) ambito = 'Lazio';
+  let q = '';
+  let riempiElenco = null;
+
+  // Elenco delle gare scelte (in vasca adesso, in programma, svolte per mese), con la ricerca.
+  const elencoHtml = (tutte) => {
+    const parole = semplice(q).split(/\s+/).filter(Boolean);
+    const trova = (g) => parole.every((p) => testoRicerca(g).includes(p));
+    const gare = tutte.filter((g) => nellAmbito(g, ambito) && trova(g));
+    if (!gare.length) {
+      const altrove = parole.length && ambito !== 'tutte' ? tutte.filter(trova).length : 0;
+      if (altrove) {
+        return `<div class="vuoto" style="margin-top:12px"><strong>Nessuna gara qui</strong>
+          ${altrove === 1 ? 'Ce n\'è una' : `Ce ne sono ${altrove}`} in un'altra regione o tra le nazionali.
+          <button class="bottone bottone-secondario" data-cerca-ovunque style="margin-top:12px">Cerca in tutta Italia</button></div>`;
       }
-      corpo = gare.length ? `
-        ${adesso.length ? `<h2 class="mese mese-live">In vasca adesso</h2><ul class="elenco-gare">${adesso.map((g) => cartaGara(g)).join('')}</ul>` : ''}
-        ${prossime.length ? `<h2 class="mese mese-programma">In programma</h2><ul class="elenco-gare">${prossime.slice(0, 15).map((g) => cartaGara(g)).join('')}</ul>` : ''}
-        ${svolte.length ? '<h2 class="mese mese-svolta">Svolte</h2>' : ''}
-        ${[...perMese].map(([m, elenco]) => `<h3 class="mese-sotto">${esc(m)}</h3><ul class="elenco-gare">${elenco.map((g) => cartaGara(g)).join('')}</ul>`).join('')}`
+      return parole.length
+        ? '<div class="vuoto" style="margin-top:12px"><strong>Nessuna gara trovata</strong>Prova con un\'altra parola del nome o con la città.</div>'
         : '<div class="vuoto" style="margin-top:12px"><strong>Ancora nessuna gara</strong>Appena iniziano a uscire i risultati le trovi qui.</div>';
     }
-    const scelte = [['lazio', 'Lazio'], ['italia', 'Resto d\'Italia'], ['tutte', 'Tutte']];
+    const adesso = gare.filter((g) => ['live', 'corso'].includes(statoGara(g)));
+    const prossime = gare.filter((g) => statoGara(g) === 'programma').sort((a, b) => a.dal.localeCompare(b.dal));
+    const svolte = gare.filter((g) => statoGara(g) === 'svolta');
+    const perMese = new Map();
+    for (const g of svolte) {
+      const m = mese(g.dal);
+      if (!perMese.has(m)) perMese.set(m, []);
+      perMese.get(m).push(g);
+    }
+    return `
+      ${adesso.length ? `<h2 class="mese mese-live">In vasca adesso</h2><ul class="elenco-gare">${adesso.map((g) => cartaGara(g)).join('')}</ul>` : ''}
+      ${prossime.length ? `<h2 class="mese mese-programma">In programma</h2><ul class="elenco-gare">${(parole.length ? prossime : prossime.slice(0, 15)).map((g) => cartaGara(g)).join('')}</ul>` : ''}
+      ${svolte.length ? '<h2 class="mese mese-svolta">Svolte</h2>' : ''}
+      ${[...perMese].map(([m, elenco]) => `<h3 class="mese-sotto">${esc(m)}</h3><ul class="elenco-gare">${elenco.map((g) => cartaGara(g)).join('')}</ul>`).join('')}`;
+  };
+
+  const ridisegna = (aggiornamento = false) => {
+    const tutte = perConcentramento(stato.gare);
+    const conta = new Map();
+    for (const g of tutte ?? []) {
+      const r = eNazionale(g) ? 'nazionali' : regioneGara(g);
+      if (r) conta.set(r, (conta.get(r) ?? 0) + 1);
+    }
+    const n = (k) => (conta.get(k) ? ` (${conta.get(k)})` : '');
+    const regioni = REGIONI_GARE.filter((r) => conta.has(r) || r === ambito);
     disegna(`
       ${barraTop()}
       <main class="pagina">
         <h1 class="titolo-pagina">Gare</h1>
-        <p class="sottotitolo">Lazio e grandi gare nazionali in diretta, con batterie, finali e parziali.</p>
-        <div class="filtri" role="toolbar" aria-label="Quali gare" style="margin-top:14px">
-          ${scelte.map(([id, nome]) => `<button class="chip" data-filtro-gare="${id}" aria-pressed="${filtro === id}">${nome}</button>`).join('')}
+        <p class="sottotitolo">Le gare di tutta Italia: quelle del Lazio e le grandi gare nazionali in diretta, con batterie, finali e parziali; le altre a gara finita.</p>
+        <div class="scelte-classifica" style="margin-top:14px">
+          <label class="campo-mini">Dove
+            <select data-ambito-gare>
+              <option value="tutte" ${ambito === 'tutte' ? 'selected' : ''}>Tutta Italia${tutte ? ` (${tutte.length})` : ''}</option>
+              <option value="nazionali" ${ambito === 'nazionali' ? 'selected' : ''}>Gare nazionali${n('nazionali')}</option>
+              <optgroup label="Regioni">${regioni.map((r) => `<option value="${esc(r)}" ${ambito === r ? 'selected' : ''}>${esc(r)}${n(r)}</option>`).join('')}</optgroup>
+            </select>
+          </label>
         </div>
+        <label class="cerca cerca-gare">
+          <span class="nascosto">Cerca una gara</span>${ICONE.cerca}
+          <input type="search" data-cerca-gare placeholder="Cerca una gara: nome o città" autocomplete="off" enterkeyhint="search" value="${esc(q)}">
+        </label>
         <p class="legenda"><span class="punto-legenda live-l"></span>Live <span class="punto-legenda programma-l"></span>In programma <span class="punto-legenda svolta-l"></span>Svolta</p>
-        ${corpo}
+        <div data-elenco-gare>${tutte ? elencoHtml(tutte) : '<p class="caricamento" role="status">Carico le gare…</p>'}</div>
       </main>
       ${tabBar('gare')}`, (el) => {
-      el.querySelectorAll('[data-filtro-gare]').forEach((b) => b.addEventListener('click', () => {
-        memoria('filtro-gare', b.dataset.filtroGare);
+      const riempi = () => {
+        const box = el.querySelector('[data-elenco-gare]');
+        const lista = perConcentramento(stato.gare);
+        if (!box || !lista) return;
+        box.innerHTML = elencoHtml(lista);
+        box.querySelector('[data-cerca-ovunque]')?.addEventListener('click', () => {
+          ambito = 'tutte';
+          memoria('ambito-gare', ambito);
+          ridisegna(true);
+        });
+      };
+      riempi();
+      riempiElenco = riempi;
+      el.querySelector('[data-ambito-gare]')?.addEventListener('change', (e) => {
+        ambito = e.target.value;
+        memoria('ambito-gare', ambito);
         ridisegna(true);
-      }));
+      });
+      el.querySelector('[data-cerca-gare]')?.addEventListener('input', (e) => {
+        q = e.target.value;
+        riempi();
+      });
     }, { aggiornamento });
+  };
+  // Dati nuovi mentre si scrive nella ricerca: si rifà solo l'elenco, così la tastiera resta aperta.
+  const aggiorna = () => {
+    if (document.activeElement?.matches?.('[data-cerca-gare]') && riempiElenco) riempiElenco();
+    else ridisegna(true);
   };
   ridisegna();
   try {
     const prima = JSON.stringify(stato.gare);
     stato.gare = await conCache('gare', (fresco) => api.leggiGare(fresco), { durata: 30_000 });
-    if (percorso() === 'gare' && JSON.stringify(stato.gare) !== prima) ridisegna(true);
+    if (percorso() === 'gare' && JSON.stringify(stato.gare) !== prima) aggiorna();
     const fresco = (e) => {
       if (percorso() !== 'gare') {
         window.removeEventListener('cloro:fresco', fresco);
@@ -125,7 +230,7 @@ export async function vistaGare() {
       }
       if (e.detail.chiave !== 'gare') return;
       stato.gare = stato.cache.get('gare')?.valore ?? stato.gare;
-      ridisegna(true);
+      aggiorna();
     };
     window.addEventListener('cloro:fresco', fresco);
   } catch (err) {
