@@ -16,6 +16,8 @@ let elenco = '';
 if (f.elenco) {
   esito.richieste++;
   elenco = await scarica(f.elenco).catch(() => '');
+  writeFileSync(`${uscita}/elenco.html`, elenco);
+  esito.elencoTipo = { htm: /\.html?(\?|#|$)/i.test(f.elenco), lunghezza: elenco.length, link: (elenco.match(/<a\b/gi) ?? []).length };
 }
 const candidati = pagineCandidate(f, elenco);
 esito.candidati = candidati.length;
