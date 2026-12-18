@@ -465,3 +465,39 @@ test('concentramenti: nell\'elenco una voce per sede (nome della piscina) solo s
   assert.deepEqual(concentramenti(['a', 'c'], sedi), {});
   assert.deepEqual(concentramenti([], sedi), {});
 });
+
+test('recupero dopo una pausa: le gare finite prima di oggi si leggono, ma senza notifiche in ritardo', async () => {
+  const db = dbFinto();
+  const elenco = campione('elenco.html');
+  let assoluti = campione('gara-assoluti.json');
+  const esordienti = campione('gara-esordienti.json');
+  const fonti = { live: 'L/', liveGara: 'G/' };
+  const scarica = async (url) => {
+    if (url === 'L/') return elenco;
+    if (url.startsWith('G/72a5f6')) return assoluti;
+    return esordienti;
+  };
+  const inviati = [];
+  const invio = { async push(token, m) { inviati.push(m); return 'ok'; } };
+  // Durante la pausa (Lazio fermo) non si legge niente del Lazio.
+  const fermo = await aggiornaGare({
+    db, fonti, scarica, invio, sito: 'https://x.app', adesso: '2026-11-01T10:00:00Z', log: () => {}, pausaLazio: true,
+  });
+  assert.equal(fermo.gare ?? 0, 0);
+  await aggiornaGare({ db, fonti, scarica, invio, sito: 'https://x.app', adesso: '2026-11-01T10:00:00Z', log: () => {} });
+  const righe = leggiRisultati(assoluti);
+  const scelta = righe.find((r) => r.gara.codice === '100DO' && r.ms && r.sesso === 'M');
+  db.docs.set('users/u1', { seguiti: [scelta.atleta.chiave], tokens: ['tok'], pushOn: true });
+  const nuovo = JSON.parse(assoluti);
+  for (const gareCat of Object.values(nuovo.results)) {
+    for (const batt of Object.values(gareCat)) {
+      for (const atleti of Object.values(batt)) for (const a of atleti) if (a.id === scelta.id) a.time = '56.01';
+    }
+  }
+  assoluti = JSON.stringify(nuovo);
+  // Il giorno dopo la fine: è un recupero, la scheda si aggiorna ma nessuna notifica.
+  const dopo = await aggiornaGare({ db, fonti, scarica, invio, sito: 'https://x.app', adesso: '2026-11-02T10:00:00Z', log: () => {} });
+  assert.equal(inviati.length, 0);
+  assert.ok(dopo.stime.recupero > 0);
+  assert.ok(db.docs.get(`atleti/${scelta.atleta.chiave}`).r.some((x) => x.t === 56_010));
+});

@@ -22,6 +22,7 @@ import {
 } from './tempi.js';
 import { comeData } from './firestore.js';
 import { gruppiNazionali, righeGara } from './cronometraggio.js';
+import { gruppiToscana, righeToscana } from './toscana.js';
 import { REGOLE_BASE, codiciAtleta } from './categorie.js';
 import {
   migraRicerca, scrittureRicerca, scrittureNoti, chiaveSquadra,
@@ -426,6 +427,7 @@ export function documentoGara(info, sediStato, adesso) {
     vasca: info.vasca,
     regione: info.regione ?? 'Lazio',
     fonte: 'diretta',
+    ...(info.tipo === 'tos' ? { soloClassifica: true } : {}),
     master: /master/i.test(info.nome),
     sedi,
     conta,
@@ -497,7 +499,7 @@ export function stessaSquadra(a, b) {
 /** Le gare in corso (fino al giorno dopo la fine) che il controllore conosce già, con le loro sedi (meta/live). */
 export function gareInCorsoNote(stato, oggi) {
   return Object.entries(stato?.gare ?? {})
-    .filter(([, g]) => g.tipo !== 'naz' && g.dal && g.al && g.dal <= oggi && oggi <= piuGiorni(g.al, 1) && (g.sedi ?? []).length)
+    .filter(([, g]) => !g.tipo && g.dal && g.al && g.dal <= oggi && oggi <= piuGiorni(g.al, 1) && (g.sedi ?? []).length)
     .map(([id, g]) => ({
       id,
       nome: g.nome,
@@ -561,37 +563,44 @@ function gareDaRicalcolare(stato) {
 
 export async function aggiornaGare({
   db, rtdb = null, fonti, scarica, invio, sito, adesso = new Date().toISOString(), log = console.log, puoScrivere = () => true,
-  brema = null,
+  brema = null, pausaLazio = false, fontiToscana = null, tetti = {}, usati = {},
 }) {
-  if (!fonti?.live || !fonti?.liveGara) {
+  const lazioAttivo = Boolean(fonti?.live && fonti?.liveGara) && !pausaLazio;
+  if (!lazioAttivo && !fontiToscana && !fonti?.elencoNaz) {
     log('Gare in diretta: fonte non configurata, salto.');
     return { saltato: true };
   }
   const oggi = oggiRoma(adesso);
   // L'elenco delle gare in diretta a volte non risponde (per esempio "508 Resource Limit Is Reached" quando il
   // sito è sovraccarico, anche per ore): intanto si continuano a leggere le sedi delle gare in corso già note.
+  // Con la diretta del Lazio in pausa (per lasciare le scritture a un'altra regione) non si legge niente del Lazio:
+  // alla ripresa le gare perse si leggono come gare "nuove", senza notifiche.
   let voci = [];
   let motivo = null;
-  try {
-    voci = leggiElenco(await scarica(fonti.live));
-  } catch (e) {
-    motivo = e.message;
-    log(`Gare in diretta: elenco non letto (${e.message}).`);
+  if (lazioAttivo) {
+    try {
+      voci = leggiElenco(await scarica(fonti.live));
+    } catch (e) {
+      motivo = e.message;
+      log(`Gare in diretta: elenco non letto (${e.message}).`);
+    }
+  } else if (pausaLazio) {
+    log('Gare in diretta: Lazio in pausa.');
   }
   const stato = (await db.leggi('meta/live')) ?? {};
   stato.sedi ??= {};
   stato.gare ??= {};
   let gruppi = raggruppa(voci);
-  if (!voci.length) {
+  if (lazioAttivo && !voci.length) {
     gruppi = gareInCorsoNote(stato, oggi);
     log(`Gare in diretta: elenco vuoto o non riconosciuto${gruppi.length ? `, leggo le ${gruppi.length} gare in corso già note` : ''}.`);
   }
   // Gare da ricalcolare (PB e SB): si rileggono anche se sono finite o non sono più nell'elenco.
-  for (const g of gareDaRicalcolare(stato)) if (g.tipo !== 'naz' && !gruppi.some((x) => x.id === g.id)) gruppi.push(g);
+  if (lazioAttivo) for (const g of gareDaRicalcolare(stato)) if (g.tipo !== 'naz' && !gruppi.some((x) => x.id === g.id)) gruppi.push(g);
   let salvaStato = false;
   // Come sta l'elenco (per Admin → Panoramica): si scrive solo quando cambia.
   const elencoOk = voci.length > 0;
-  if (stato.elenco?.ok !== elencoOk) {
+  if (lazioAttivo && stato.elenco?.ok !== elencoOk) {
     stato.elenco = { ok: elencoOk, dal: adesso, ...(elencoOk ? {} : { motivo: motivo ?? 'elenco vuoto o non riconosciuto' }) };
     salvaStato = true;
   }
@@ -611,6 +620,34 @@ export async function aggiornaGare({
     gruppi.push(...(stato.naz?.gruppi ?? []));
     const inCorso = (stato.naz?.gruppi ?? []).filter((g) => g.dal <= oggi && oggi <= piuGiorni(g.al, 1));
     log(`Cronometraggio nazionale: ${stato.naz?.gruppi?.length ?? 0} gare in elenco${inCorso.length ? `, in corso: ${inCorso.map((g) => g.nome).join(', ')}` : ''}.`);
+  }
+
+  // Toscana: le pagine delle classifiche del comitato (gara per gara). L'elenco delle pagine di oggi si rilegge ogni
+  // 10 minuti (le pagine dei turni compaiono quando il turno comincia); intanto si usa quello ricordato.
+  if (fontiToscana) {
+    const vecchio = !stato.tos?.letto || stato.tos.giorno !== oggi || Date.parse(adesso) - Date.parse(stato.tos.letto) > 10 * 60_000;
+    if (vecchio) {
+      try {
+        const calendario = Object.values((await db.leggi('meta/italia'))?.gare ?? {});
+        const nuovi = await gruppiToscana({
+          fonti: fontiToscana, scarica, oggi, ieri: piuGiorni(oggi, -1), calendario, log,
+        });
+        // (le gare di oggi già trovate restano anche se la pagina dell'elenco per un giro non le mostra)
+        const prima = stato.tos?.giorno === oggi ? (stato.tos.gruppi ?? []) : [];
+        const uniti = new Map([...prima, ...nuovi].map((g) => [g.id, g]));
+        for (const g of nuovi) {
+          const p = prima.find((x) => x.id === g.id);
+          if (p) g.sedi[0].pagine = [...new Set([...(p.sedi[0]?.pagine ?? []), ...g.sedi[0].pagine])];
+        }
+        stato.tos = { letto: adesso, giorno: oggi, gruppi: [...uniti.values()] };
+        salvaStato = true;
+      } catch (e) {
+        log(`Toscana: elenco non letto (${e.message}).`);
+      }
+    }
+    const tos = (stato.tos?.gruppi ?? []).filter((g) => g.dal <= oggi && oggi <= piuGiorni(g.al, 1));
+    gruppi.push(...tos);
+    log(`Toscana: ${tos.length} gare di oggi.`);
   }
   if (!gruppi.length) {
     if (salvaStato) await db.scrivi('meta/live', stato);
@@ -636,7 +673,14 @@ export async function aggiornaGare({
     }
   }
   nuove.sort((a, b) => a.g.dal.localeCompare(b.g.dal));
-  const daLeggere = [...inGara, ...ricalcolo.slice(0, 4), ...nuove.slice(0, MAX_NUOVE_SEDI)];
+  // Tetti di scritture separati per tipo di gara (al giorno di Firestore): prima le gare di oggi del Lazio e quelle
+  // nazionali, poi la Toscana, poi il recupero delle gare del Lazio già finite (per esempio dopo una pausa).
+  const tipoDi = (g) => (g.tipo === 'tos' ? 'toscana' : g.tipo === 'naz' ? 'naz' : g.al < oggi ? 'recupero' : 'lazio');
+  const ordine = { lazio: 0, naz: 0, toscana: 1, recupero: 2 };
+  const daLeggere = [...inGara, ...ricalcolo.slice(0, 4), ...nuove.slice(0, MAX_NUOVE_SEDI)]
+    .sort((a, b) => ordine[tipoDi(a.g)] - ordine[tipoDi(b.g)]);
+  const stime = {};
+  const fermati = new Set();
 
   const garaToccata = new Set();
   const tuttiAtleti = new Map();
@@ -652,7 +696,14 @@ export async function aggiornaGare({
       log('Gare in diretta: tetto giornaliero di scritture quasi raggiunto, mi fermo.');
       break;
     }
+    const tipo = tipoDi(g);
+    if (tetti[tipo] && (usati[tipo] ?? 0) + (stime[tipo] ?? 0) >= tetti[tipo]) {
+      if (!fermati.has(tipo)) log(`Gare in diretta: tetto del giorno per "${tipo}" raggiunto, riprendo domani dopo le 9:00.`);
+      fermati.add(tipo);
+      continue;
+    }
     const nazionale = g.tipo === 'naz';
+    const toscana = g.tipo === 'tos';
     // Rilettura chiesta dall'admin: i PB e SB si ricalcolano tutti (senza notifiche né schede nuove).
     // Si prova una volta sola: se la lettura non riesce, si richiede da Admin.
     const ricalcola = Boolean(stato.sedi[s.sede]?.ricalcola);
@@ -661,22 +712,28 @@ export async function aggiornaGare({
       salvaStato = true;
     }
     let corpo;
+    let lettaToscana = null;
     try {
-      corpo = await scarica(nazionale ? `${s.dati}Contatori.json` : fonti.liveGara + s.sede);
+      if (toscana) lettaToscana = await righeToscana(s, scarica);
+      else corpo = await scarica(nazionale ? `${s.dati}Contatori.json` : fonti.liveGara + s.sede);
     } catch (e) {
       log(`Sede ${sedeBreve(s.sede)} non letta: ${e.message}`);
       continue;
     }
-    const firma = impronta(corpo);
+    const firma = toscana ? lettaToscana.firma : impronta(corpo);
     const prima = stato.sedi[s.sede];
     // (con miglioramenti sospetti da confermare si rilegge anche se la fonte non è cambiata)
     if (prima?.firma === firma && !ricalcola && !prima?.sospetti) continue;
 
     let righe;
     try {
-      righe = nazionale ? await righeGara(s.dati, corpo, scarica) : leggiRisultati(corpo);
+      righe = toscana ? lettaToscana.righe : nazionale ? await righeGara(s.dati, corpo, scarica) : leggiRisultati(corpo);
     } catch (e) {
       log(`Sede ${sedeBreve(s.sede)}: risultati non leggibili (${e.message}).`);
+      continue;
+    }
+    if (toscana && !righe.length) {
+      log(`${g.nome}: ancora nessuna classifica.`);
       continue;
     }
     if (nazionale && !righe.length) {
@@ -786,8 +843,10 @@ export async function aggiornaGare({
         if (prima) staffetteNuove.push({ squadra: r.societa, nome: r.gara.breve ?? r.gara.codice, t: r.ms });
       }
     }
-    // Avvisi solo per le sedi già lette in passato (niente notifiche per i risultati vecchi).
-    if (prima && !ricalcola) {
+    // Avvisi solo per le sedi già lette in passato (niente notifiche per i risultati vecchi), e mai per le gare
+    // finite prima di oggi (per esempio quelle recuperate dopo una pausa: sarebbero notifiche in ritardo).
+    stime[tipo] = (stime[tipo] ?? 0) + documenti.size + 1 + atleti.size + toccati.size;
+    if (prima && !ricalcola && g.al >= oggi) {
       for (const { riga: r, uscita, sbPrima } of righeNuove) {
         if (!uscita.k || !uscita.t || r.gara.staffetta) continue;
         nuoviTempi.push({
@@ -893,7 +952,7 @@ export async function aggiornaGare({
   }
   return {
     sedi: daLeggere.length, gare: garaToccata.size, atleti: tuttiAtleti.size, nuoviTempi: nuoviTempi.length, ...conteggi, staffette,
-    toccate: [...garaToccata],
+    toccate: [...garaToccata], stime,
   };
 }
 

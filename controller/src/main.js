@@ -290,6 +290,14 @@ export async function anteprima(wp, quanti = 30, log = console.log) {
 // Tetto di sicurezza: il piano gratuito di Firestore permette 20.000 scritture al giorno.
 const TETTO_SCRITTURE = 15_000;
 
+// Weekend del 19-20/12/2026 (decisione di Christian): la diretta del Lazio si ferma da sabato alle 0:00 a domenica
+// alle 9:00, per lasciare le scritture alla Toscana; poi recupera le gare perse (senza notifiche in ritardo).
+const PAUSA_LAZIO = { da: '2026-12-18T23:00:00Z', a: '2026-12-20T08:00:00Z' };
+// Diretta della Toscana: parte quando c'è il secret FONTI_TOSCANA e qui è accesa (dopo l'ok della Legale e di Christian).
+const TOSCANA_ATTIVA = false;
+// Tetti di scritture al giorno di Firestore, dentro il tetto del controllore: Toscana e recupero del Lazio.
+const TETTI_GARE = { toscana: 6_000, recupero: 6_000 };
+
 // Quanto resta acceso il giro ad aspettare richieste di classifiche (il giro dopo parte dopo 5 minuti).
 const ATTESA_RICHIESTE = 3.5 * 60_000;
 
@@ -354,12 +362,22 @@ async function principale() {
   // Coppa Brema: impostazioni dell'admin (1 lettura a giro), banner nell'elenco delle gare e classifica.
   const configBrema = await db.leggi('config/brema').catch(() => null);
   let toccate = [];
+  const pausaLazio = adesso >= PAUSA_LAZIO.da && adesso < PAUSA_LAZIO.a;
+  const fontiToscana = TOSCANA_ATTIVA ? leggiFonti(process.env.FONTI_TOSCANA) : {};
+  const usatiGare = budget.giorno === giorno ? (budget.gare ?? {}) : {};
+  let stimeGare = {};
   try {
     const esito = await aggiornaGare({
       db, rtdb, fonti, scarica, invio, sito, adesso,
       puoScrivere: () => giaScritte + db.conta.scritture < TETTO_SCRITTURE,
       brema: bannerBrema(configBrema, oggiRoma(adesso)),
+      pausaLazio,
+      fontiToscana: fontiToscana.elenco || fontiToscana.sito ? fontiToscana : null,
+      tetti: TETTI_GARE,
+      usati: usatiGare,
     });
+    stimeGare = esito.stime ?? {};
+    delete esito.stime;
     if (esito.staffette?.length) await salvaStaffette({ db, rtdb, staffette: esito.staffette });
     delete esito.staffette;
     toccate = esito.toccate ?? [];
@@ -508,8 +526,12 @@ async function principale() {
     }
   }
 
+  // Scritture stimate per tipo di gara (Toscana, recupero del Lazio…), per i loro tetti del giorno.
+  const gare = { ...usatiGare };
+  for (const [k, v] of Object.entries(stimeGare)) gare[k] = (gare[k] ?? 0) + v;
   await db.scrivi('meta/budget', {
     giorno,
+    gare,
     scritture: giaScritte - scritteGrad + db.conta.scritture + 1,
     letture: giaLette + db.conta.letture,
     avvisati: consumi.giorno,

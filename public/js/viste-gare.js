@@ -658,7 +658,8 @@ export async function vistaGara(id) {
   const pagina = ({
     cat, eventi, evento, vista, caricando, annate, sede = '', tutti = false,
   }) => {
-    const soloClassifica = gara.fonte === 'italia';
+    // (gare a gara finita, e gare in diretta che escono solo come classifiche, gara per gara, come in Toscana)
+    const soloClassifica = gara.fonte === 'italia' || gara.soloClassifica === true;
     let elenco = { righe: [], html: '' };
     // L'evento è già quello del concentramento (o di tutti, nella classifica totale). In classifica anche la categoria (k).
     const st = evento ? stagioneDi(evento.b.find((b) => b.d)?.d ?? gara.dal) : null;
@@ -710,7 +711,7 @@ export async function vistaGara(id) {
           </nav>
           <h2 class="evento-titolo">${esc(evento.n || nomeGara(evento.c))}</h2>
           <p class="sottotitolo">${esc(cat.nome)} · ${soloClassifica || tutti ? '' : `${evento.b.length} ${evento.b.length === 1 ? 'batteria' : 'batterie'} · `}${atleti} ${atleti === 1 ? 'atleta' : 'atleti'}${tutti ? ' in tutti i concentramenti' : ''}</p>
-          ${soloClassifica ? '<p class="nota" style="margin-top:8px">Risultati a gara finita: classifica completa, senza batterie e parziali.</p>' : ''}
+          ${soloClassifica ? `<p class="nota" style="margin-top:8px">${gara.fonte === 'italia' ? 'Risultati a gara finita: classifica completa, senza batterie e parziali.' : 'Classifiche gara per gara, appena escono: senza batterie e parziali.'}</p>` : ''}
           <div class="segmenti" role="tablist" aria-label="Vista">
             ${soloClassifica ? '' : `<button class="segmento" role="tab" data-v="batterie" aria-selected="${vista === 'batterie'}">Batterie</button>`}
             <button class="segmento" role="tab" data-v="classifica" aria-selected="${vista === 'classifica'}">Classifica</button>
@@ -904,7 +905,7 @@ export async function vistaGara(id) {
     const { cat, e, v } = scelta();
     memoria(`cat-${id}`, cat.id);
     const vista = v === 'annata' && gara.vasca && ['M', 'F'].includes(cat.sx) ? 'annata'
-      : gara.fonte === 'italia' || v === 'classifica' ? 'classifica' : 'batterie';
+      : gara.fonte === 'italia' || gara.soloClassifica === true || v === 'classifica' ? 'classifica' : 'batterie';
     let sede = sedeDi();
     const atletaCercato = parametriHash().get('a');
     if (sediGara.length && !sede && !atletaCercato) {

@@ -8,6 +8,7 @@ import { eNascosto, NOME_NASCOSTO } from './nascosti.js';
 import { comeData } from './firestore.js';
 import { stagione, leggiPrimato } from './gare.js';
 import { scrittureRicerca, scrittureNoti, leggiNotiTutti } from './ricerca.js';
+import { stessaCitta } from './toscana.js';
 
 const MESI = {
   gennaio: 1, febbraio: 2, marzo: 3, aprile: 4, maggio: 5, giugno: 6,
@@ -184,7 +185,10 @@ export async function aggiornaNazionali({
   const diretta = (await db.leggi('meta/gare-diretta'))?.gare ?? [];
   // (anche le gare nazionali seguite con il cronometraggio in diretta, che hanno lo stesso id). Stesso giorno e
   // nome quasi uguale: con 0,6 bastavano "Trofeo Città di …" per scambiare due gare diverse.
-  const doppia = (g) => diretta.some((d) => d.id === g.id || (d.dal === g.dal && somiglianza(d.nome, g.nome) >= 0.8));
+  // Le gare della Toscana lette in diretta (pagine del comitato) hanno spesso un nome diverso da quello del
+  // calendario: per loro bastano lo stesso giorno e la stessa città.
+  const doppia = (g) => diretta.some((d) => d.id === g.id || (d.dal === g.dal && somiglianza(d.nome, g.nome) >= 0.8)
+    || (d.regione === 'Toscana' && d.dal <= g.al && d.al >= g.dal && stessaCitta(g.luogo, d.luogo)));
 
   // 2. Gare finite non ancora lette (dalle più recenti), anche senza la scritta "Risultati" nel calendario:
   // si prova a leggerle, e se le classifiche non ci sono ancora si riprova dopo qualche ora.
