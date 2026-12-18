@@ -1,10 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  leggiPaginaToscana, collegamenti, dataNelNome, turnoDi, gruppiToscana, stessaCitta, leggiDataCitta,
+  leggiPaginaToscana, collegamenti, dataNelNome, turnoDi, gruppiToscana, stessaCitta, leggiDataCitta, lettoreToscana,
 } from '../src/toscana.js';
 import { aggiornaGare } from '../src/gare.js';
+import { aggiornaNazionali } from '../src/nazionali.js';
 import { chiaveAtleta } from '../src/tempi.js';
+import { NASCOSTI, NOME_NASCOSTO } from '../src/nascosti.js';
 
 // Pagina inventata nel formato delle classifiche del comitato (una tabella per riga). Nomi e società inventati.
 const riga = (...celle) => `<table><tr>${celle.map((c) => `<td>${c}</td>`).join('')}</tr></table>`;
@@ -168,13 +170,16 @@ test('Toscana nel giro delle gare: Lazio in pausa, primo giro senza notifiche, p
   db.docs.set('users/u1', { seguiti: [chiave], tokens: ['tok'], pushOn: true });
   // Esce la gara dopo: notifica a chi segue l'atleta.
   extra = `${riga('4a Gara 50 Dorso Esordienti A Femmine', '')}${riga('1)', 'VIOLA ELENA', '2016', 'NUOTO PROVA', '38.20 7,0')}`;
-  const due = await aggiornaGare(argomenti);
+  // (un giro ogni 5 minuti al massimo: questo è 6 minuti dopo)
+  const due = await aggiornaGare({ ...argomenti, adesso: '2026-12-19T10:06:00Z' });
   assert.equal(due.nuoviTempi, 1);
   assert.equal(inviati.length, 1);
   assert.ok(db.docs.get(`atleti/${chiave}`).r.some((x) => x.t === 38_200 && x.g === 'n900'));
   // Con il tetto del giorno della Toscana già raggiunto non si scrive niente.
   extra += `${riga('5a Gara 50 Rana Esordienti A Femmine', '')}${riga('1)', 'VIOLA ELENA', '2016', 'NUOTO PROVA', '44.00 7,0')}`;
-  const tre = await aggiornaGare({ ...argomenti, tetti: { toscana: 100 }, usati: { toscana: 100 } });
+  const tre = await aggiornaGare({
+    ...argomenti, adesso: '2026-12-19T10:12:00Z', tetti: { toscana: 100 }, usati: { toscana: 100 },
+  });
   assert.equal(tre.nuoviTempi, 0);
 });
 
@@ -215,4 +220,291 @@ Sabato 19 Dicembre 2026 A.V. 14:30 - I.G. 15:15
   assert.equal(st.turno, 'T2');
   // Nessuna classifica ancora (pagina di presentazione): nessuna riga.
   assert.equal(leggiPaginaToscana(html.replace(/1a Gara[\s\S]*<\/pre>/, '</pre>')).righe.length, 0);
+});
+
+// Pagina nel formato vero delle pagine delle città (testo a spaziatura fissa, turni dal più recente al primo, gare
+// numerate da 1 in ogni turno, sigla della categoria accanto al nome). Nomi e società inventati.
+const paginaCitta = ({ dopo = '', primo = '', propaganda = '' } = {}) => `<HTML><BODY>
+<iframe src='Contagare.asp?loc_pass=PROVA'></iframe><br><pre>
+Organizzazione: NUOTO PROVA                        C.R.Toscano                   19/12/2026 - 18:54
+-----------------------------------------------------------------------------------------------------
+${propaganda}
+                      CHRISTMAS CUP PROVA
+                COLLE VAL D'ELSA  Sabato 19 Dicembre 2026 A.V. 14:30 - I.G. 15:15
+                              Base: 25mt - Crono: Automatico
+-----------------------------------------------------------------------------------------------------
+  2a  Gara     4x50 Misti  Esordienti A  Maschi
+-----------------------------------------------------------------------------------------------------
+<span class='testo13'>  1 Staffetta .....                     NUOTO PROVA A               2'17.60  14,0 *</span>
+                              1)ROSSI LUCA . 50DO      35.70
+ SQ Staffetta.....                     AQUA FINTA                  Nuotata Irreg. 3^Fr.
+-----------------------------------------------------------------------------------------------------
+ 1a  Gara     800 Stile Libero  Assoluti  Maschi
+-----------------------------------------------------------------------------------------------------
+<span class='testo13'>  1 ROSSI MARIO                 J  2010 NUOTO PROVA                  8'42.19        </span>
+<span class='testo12'> 50m  0'28.78 ()</span>
+  2 BIANCHI LUCA               C  2008 AQUA FINTA                   8'44.53
+  2 VERDI PAOLO                R  2012 AQUA FINTA                   8'44.53
+  4 NERI ANDREA                S  2003 NUOTO PROVA                  8'50.00
+${dopo}
+                      CHRISTMAS CUP PROVA
+                COLLE VAL D'ELSA  Sabato 19 Dicembre 2026 A.V. 08:00 - I.G. 08:45
+                              Base: 25mt - Crono: Automatico
+-----------------------------------------------------------------------------------------------------
+  2a  Gara     50 Stile Libero  Esordienti C  Femmine
+-----------------------------------------------------------------------------------------------------
+  1 LILLA MARTA                   2019 NUOTO PROVA                    45.00
+-----------------------------------------------------------------------------------------------------
+  1a  Gara     100 Misti  Esordienti B  Femmine
+-----------------------------------------------------------------------------------------------------
+  1 GIALLI SARA                   2018 NUOTO PROVA                  1'32.80
+  2 ROSA ANNA                     2020 NUOTO PROVA                  1'40.00
+  1 AZZURRI ELENA                 2017 AQUA FINTA                   1'30.00
+ SQ MARRONI GIULIA                2018 AQUA FINTA                   Falsa Partenza
+${primo}
+Pos             Società                               Comitato           Punti   Oro Arg Bro
+ 01)  255096     NUOTO PROVA                                             50,00   2   1   1
+ 02)  255097     AQUA FINTA                                              13,00   1   1   1
+</pre></BODY></HTML>`;
+
+test('Toscana: pagina della città nel formato vero (turni, sigle, pari merito, staffette, propaganda, società)', () => {
+  const p = leggiPaginaToscana(paginaCitta());
+  assert.equal(p.titolo, 'CHRISTMAS CUP PROVA');
+  assert.equal(p.citta, "Colle Val D'Elsa");
+  assert.equal(p.data, '2026-12-19');
+  assert.deepEqual(p.date, ['2026-12-19']);
+  assert.equal(p.vasca, 25);
+  assert.equal(p.propaganda, false);
+  // Ogni turno ha le sue gare numerate da 1: l'id ha data e ora del turno, quindi non si confondono.
+  const ids = p.righe.map((r) => r.id);
+  assert.equal(new Set(ids).size, ids.length);
+  const [st, stSq, a, b, c, d, e, f, g] = p.righe;
+  assert.equal(p.righe.length, 9);
+  assert.equal(st.gara.staffetta, true);
+  assert.equal(st.atleta.nome, 'Nuoto Prova A');
+  assert.equal(st.ms, 137_600);
+  assert.equal(st.turno, 'T2');
+  assert.equal(stSq.stato, 'Squalificato');
+  assert.equal(stSq.societa, 'AQUA FINTA');
+  assert.ok(a.id.startsWith('12191430-1-'));
+  assert.equal(a.categoria, 'Juniores Maschi');
+  assert.equal(a.ms, 522_190);
+  assert.equal(a.societa, 'NUOTO PROVA');
+  assert.equal(b.categoria, 'Cadetti Maschi');
+  // Pari merito: stessa posizione, nessuna classifica nuova (niente anno nella categoria).
+  assert.equal(c.posizione, 2);
+  assert.equal(c.categoria, 'Ragazzi Maschi');
+  assert.equal(d.categoria, 'Seniores Maschi');
+  // Primo turno (in fondo alla pagina): la gara di propaganda (Esordienti C) non entra, e nemmeno chi è più
+  // giovane degli Esordienti B. Classifiche per anno di nascita: l'anno nella categoria.
+  assert.ok(e.id.startsWith('12190800-1-'));
+  assert.equal(e.turno, 'T1');
+  assert.equal(e.categoria, 'Esordienti B Femmine 2018');
+  assert.equal(f.categoria, 'Esordienti B Femmine 2017');
+  assert.equal(g.stato, 'Squalificato');
+  assert.equal(g.categoria, 'Esordienti B Femmine 2018');
+  assert.ok(!p.righe.some((r) => /lilla|rosa/i.test(r.atleta.nome)));
+  assert.equal(p.scartatePropaganda, 2);
+  // La classifica delle società in fondo non sono atleti.
+  assert.ok(!p.righe.some((r) => /255096/.test(r.atleta.nome) || r.societa.includes('255096')));
+  // Un turno di propaganda (dal titolo) non entra; la pagina con altri turni resta buona.
+  const conPropaganda = leggiPaginaToscana(paginaCitta({
+    propaganda: `                      PROPAGANDA PROVA
+                COLLE VAL D'ELSA  Sabato 19 Dicembre 2026 A.V. 18:00 - I.G. 18:30
+  1a  Gara     50 Stile Libero  Esordienti A  Femmine
+  1 VIOLA ELENA                   2015 NUOTO PROVA                    35.00`,
+  }));
+  assert.equal(conPropaganda.propaganda, false);
+  assert.equal(conPropaganda.titolo, 'CHRISTMAS CUP PROVA');
+  assert.equal(conPropaganda.righe.length, 9);
+  assert.ok(!conPropaganda.righe.some((r) => /viola/i.test(r.atleta.nome)));
+  // Una pagina tutta di propaganda si salta.
+  const tutta = leggiPaginaToscana(paginaCitta().replace(/CHRISTMAS CUP PROVA/g, 'TROFEO PROPAGANDA PROVA'));
+  assert.equal(tutta.propaganda, true);
+});
+
+test('Toscana: ogni pagina una volta per giro; 403, 429 o pagina lenta fermano tutto, senza ritentare', async () => {
+  const chiamate = [];
+  const finto = (risposte) => async (url, opzioni) => {
+    chiamate.push({ url, opzioni });
+    const r = risposte[url];
+    if (r instanceof Error) throw r;
+    return r ?? 'pagina';
+  };
+  const l = lettoreToscana(finto({}));
+  assert.equal(await l.scarica('a'), 'pagina');
+  assert.equal(await l.scarica('a'), 'pagina');
+  assert.equal(chiamate.length, 1);
+  assert.deepEqual(chiamate[0].opzioni, { tentativi: 1, timeout: 20 });
+  for (const codice of ['403', '429', '503']) {
+    chiamate.length = 0;
+    const b = lettoreToscana(finto({ x: new Error(`Risposta ${codice}`) }));
+    await assert.rejects(b.scarica('x'), (e) => e.ferma === true);
+    await assert.rejects(b.scarica('y'), (e) => e.ferma === true);
+    assert.equal(chiamate.length, 1);
+    assert.equal(b.blocco, `risposta ${codice}`);
+  }
+  // 404 (pagina che non c'è): non ferma.
+  const n = lettoreToscana(finto({ x: new Error('Risposta 404') }));
+  await assert.rejects(n.scarica('x'));
+  assert.equal(n.blocco, null);
+  assert.equal(await n.scarica('y'), 'pagina');
+  // Pagina lenta (oltre 15 secondi, o tempo scaduto): ferma.
+  let t = 0;
+  const lenta = lettoreToscana(async () => { t += 16_000; return 'ok'; }, { ora: () => t });
+  assert.equal(await lenta.scarica('x'), 'ok');
+  assert.equal(lenta.blocco, 'pagina troppo lenta');
+  const scaduta = lettoreToscana(finto({ x: new Error('connessione non riuscita (curl 28)') }));
+  await assert.rejects(scaduta.scarica('x'));
+  assert.equal(scaduta.blocco, 'pagina troppo lenta');
+});
+
+const calendarioProva = {
+  gare: { n900: { fid: '900', nome: 'Christmas Cup Prova 2026', luogo: "Colle di Val d'Elsa (SI)", dal: '2026-12-19', al: '2026-12-19', vasca: 25 } },
+};
+
+test('Toscana nel giro: il sito risponde 403, ci si ferma fino a domani senza altri tentativi', async () => {
+  const db = dbFinto();
+  db.docs.set('meta/italia', calendarioProva);
+  db.docs.set('meta/live', { indiceV: 3 });
+  const chiamate = [];
+  let blocca = true;
+  const scarica = async (url) => {
+    chiamate.push(url);
+    if (blocca) throw new Error('Risposta 403');
+    return paginaCitta();
+  };
+  const log = [];
+  const argomenti = {
+    db, fonti: {}, scarica, invio: null, sito: 'https://x.app', adesso: '2026-12-19T10:00:00Z', log: (m) => log.push(m),
+    pausaLazio: true, fontiToscana: { sito: 'https://esempio.invalid/', elenco: 'https://esempio.invalid/Nuoto/menu.asp', pagine: ['prova.htm'] },
+  };
+  await aggiornaGare(argomenti);
+  assert.equal(chiamate.length, 1);
+  assert.equal(db.docs.get('meta/live').tos.ferma, '2026-12-19');
+  assert.ok(log.some((m) => /mi fermo fino a domani/.test(m)));
+  // Nei log solo numeri: niente indirizzi.
+  assert.ok(!log.some((m) => /esempio\.invalid|https?:/.test(m)));
+  // Più tardi, lo stesso giorno: nessuna richiesta.
+  blocca = false;
+  await aggiornaGare({ ...argomenti, adesso: '2026-12-19T13:00:00Z' });
+  assert.equal(chiamate.length, 1);
+  // Il giorno dopo si riparte.
+  await aggiornaGare({ ...argomenti, adesso: '2026-12-20T10:00:00Z' });
+  assert.ok(chiamate.length > 1);
+});
+
+test('Toscana nel giro: ogni pagina una volta per giro e al massimo un giro ogni 5 minuti', async () => {
+  const db = dbFinto();
+  db.docs.set('meta/italia', calendarioProva);
+  db.docs.set('meta/live', { indiceV: 3 });
+  const chiamate = [];
+  const scarica = async (url) => {
+    chiamate.push(url);
+    return url.endsWith('menu.asp') ? '<a href="docu/COLLEVALDELSA_2026_11_15_PROVA_T1.htm">x</a>' : paginaCitta();
+  };
+  const argomenti = {
+    db, fonti: {}, scarica, invio: null, sito: 'https://x.app', adesso: '2026-12-19T10:00:00Z', log: () => {},
+    pausaLazio: true, fontiToscana: { sito: 'https://esempio.invalid/', elenco: 'https://esempio.invalid/Nuoto/menu.asp' },
+  };
+  const uno = await aggiornaGare(argomenti);
+  assert.equal(uno.gare, 1);
+  // Elenco e pagina della città: una volta ciascuno, anche se la pagina serve due volte.
+  assert.equal(chiamate.length, 2);
+  assert.equal(new Set(chiamate).size, 2);
+  assert.equal(db.docs.get('gare/n900').regione, 'Toscana');
+  // Due minuti dopo: niente.
+  await aggiornaGare({ ...argomenti, adesso: '2026-12-19T10:02:00Z' });
+  assert.equal(chiamate.length, 2);
+  // Sei minuti dopo: solo la pagina della città (l'elenco si rilegge ogni mezz'ora).
+  await aggiornaGare({ ...argomenti, adesso: '2026-12-19T10:06:00Z' });
+  assert.equal(chiamate.length, 3);
+});
+
+test('Toscana nel giro: atleta nascosto, tempi impossibili, miglioramenti enormi confermati in 3 letture', async () => {
+  const db = dbFinto();
+  db.docs.set('meta/italia', calendarioProva);
+  db.docs.set('meta/live', { indiceV: 3 });
+  const nascosto = chiaveAtleta('Bianchi Luca', '', 2008);
+  const seguito = chiaveAtleta('Neri Andrea', '', 2003);
+  NASCOSTI.set(nascosto, { n: 'prova' });
+  // Personale di prima nei 100 stile: 1'10"00. Un 58"00 è un miglioramento enorme (oltre l'8%).
+  db.docs.set('primati/25-100SL-M', { atleti: { [seguito]: '70000|70000|2026' } });
+  db.docs.set(`atleti/${seguito}`, {
+    n: 'Neri Andrea', y: 2003, sx: 'M', r: [{ i: 'n800|x', g: 'n800', c: '100SL', v: 25, d: '2026-11-15', t: 70_000 }],
+  });
+  db.docs.set('users/u1', { seguiti: [nascosto, seguito], tokens: ['tok'], pushOn: true });
+  let dopo = '';
+  const scarica = async (url) => (url.endsWith('menu.asp') ? '' : paginaCitta({ dopo }));
+  const inviati = [];
+  const invio = { async push(token, m) { inviati.push(m); return 'ok'; } };
+  const fontiToscana = { sito: 'https://esempio.invalid/', pagine: ['prova.htm'] };
+  let minuti = 0;
+  const giro = () => {
+    minuti += 6;
+    return aggiornaGare({
+      db, fonti: {}, scarica, invio, sito: 'https://x.app', adesso: new Date(Date.parse('2026-12-19T10:00:00Z') + minuti * 60_000).toISOString(),
+      log: () => {}, pausaLazio: true, fontiToscana,
+    });
+  };
+  const tempi = () => (db.docs.get(`atleti/${seguito}`)?.r ?? []).filter((x) => x.g === 'n900' && (x.c === '100SL' || x.c === '50SL')).map((x) => x.t);
+  try {
+    await giro();
+    // Nascosto: nella classifica resta "Atleta nascosto", senza nome, anno, società e scheda.
+    const cat = [...db.docs.entries()].filter(([k]) => k.startsWith('gare/n900/categorie/')).map(([, v]) => v);
+    const righe = cat.flatMap((c) => c.eventi.flatMap((e) => e.b.flatMap((x) => x.r)));
+    assert.ok(righe.some((r) => r.n === NOME_NASCOSTO && !r.k && !r.y && !r.s));
+    assert.ok(!righe.some((r) => /bianchi/i.test(r.n ?? '')));
+    assert.equal(db.docs.get(`atleti/${nascosto}`), undefined);
+    // Escono altre gare: un tempo impossibile (50 stile in 15"00) si salta; il nascosto non manda notifiche;
+    // il miglioramento enorme aspetta 3 letture uguali.
+    dopo = ` 4a  Gara     100 Stile Libero  Assoluti  Maschi
+  1 NERI ANDREA                S  2003 NUOTO PROVA                    58.00
+ 3a  Gara     50 Stile Libero  Assoluti  Maschi
+  1 BIANCHI LUCA               C  2008 AQUA FINTA                     24.00
+  2 NERI ANDREA                S  2003 NUOTO PROVA                    15.00`;
+    await giro();
+    assert.equal(inviati.length, 0);
+    assert.deepEqual(tempi(), []);
+    await giro();
+    assert.equal(inviati.length, 0);
+    assert.deepEqual(tempi(), []);
+    const conferma = await giro();
+    assert.equal(conferma.nuoviTempi, 1);
+    assert.equal(inviati.length, 1);
+    assert.match(inviati[0].titolo, /Nuovo personale/);
+    assert.deepEqual(tempi(), [58_000]);
+    assert.equal(db.docs.get('primati/25-100SL-M').atleti[seguito].split('|')[0], '58000');
+    assert.equal(db.docs.get(`atleti/${nascosto}`), undefined);
+  } finally {
+    NASCOSTI.delete(nascosto);
+  }
+});
+
+test('Toscana: la stessa gara dalla fonte nazionale a gara finita non si rilegge (niente doppioni)', async () => {
+  const db = dbFinto();
+  db.docs.set('meta/italia', {
+    calendario: '2026-12-21T09:00:00Z',
+    gare: {
+      n900: { id: 'n900', fid: '900', nome: 'Christmas Cup Prova 2026', luogo: "Colle di Val d'Elsa (SI)", dal: '2026-12-19', al: '2026-12-19', vasca: 25, risultati: true },
+      n901: { id: 'n901', fid: '901', nome: '4° Trofeo di Natale', luogo: 'Livorno (LI)', dal: '2026-12-19', al: '2026-12-20', vasca: 25, risultati: true },
+    },
+    fatte: {},
+  });
+  // In diretta: la prima con lo stesso id, la seconda trovata solo dalla pagina (nome diverso, stessa città).
+  db.docs.set('meta/gare-diretta', {
+    gare: [
+      { id: 'n900', nome: 'Christmas Cup Prova 2026', luogo: "Colle Val D'elsa", dal: '2026-12-19', al: '2026-12-19', regione: 'Toscana' },
+      { id: 't20261219-trofeo-natale-abc123', nome: 'TROFEO NATALE', luogo: 'Livorno', dal: '2026-12-19', al: '2026-12-20', regione: 'Toscana' },
+    ],
+  });
+  const chiamate = [];
+  const scarica = async (url) => {
+    chiamate.push(url);
+    return JSON.stringify({ data: [] });
+  };
+  await aggiornaNazionali({ db, fonti: { naz: 'N?x=1' }, scarica, adesso: '2026-12-21T10:00:00Z', log: () => {} });
+  assert.ok(!chiamate.some((u) => /view=risultati/.test(u)));
+  const elenco = db.docs.get('meta/gare-italia')?.gare ?? [];
+  assert.ok(!elenco.some((g) => g.id === 'n900' || g.id === 'n901'));
 });

@@ -82,7 +82,10 @@ export async function aggiornaBrema({
     const [gara, docs] = await Promise.all([db.leggi(`gare/${id}`), db.elenca(`gare/${id}/categorie`)]);
     return { id, gara, docs };
   }));
-  const trovate = lette.filter((x) => x.gara).sort((a, b) => (a.gara.dal ?? '').localeCompare(b.gara.dal ?? ''));
+  // (la sezione Coppa Brema è solo del Lazio: una gara di un'altra regione scelta per sbaglio non conta)
+  const fuori = lette.filter((x) => x.gara && (x.gara.regione ?? 'Lazio') !== 'Lazio').length;
+  if (fuori) log(`Brema: ${fuori} gare scelte in Admin non sono del Lazio, non contano.`);
+  const trovate = lette.filter((x) => x.gara && (x.gara.regione ?? 'Lazio') === 'Lazio').sort((a, b) => (a.gara.dal ?? '').localeCompare(b.gara.dal ?? ''));
   if (trovate.length < ids.length) log(`Brema: ${ids.length - trovate.length} gare su ${ids.length} scelte in Admin non ci sono (ancora).`);
   if (!trovate.length) return esito;
   const docs = trovate.flatMap((x) => x.docs);

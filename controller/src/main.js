@@ -293,8 +293,9 @@ const TETTO_SCRITTURE = 15_000;
 // Weekend del 19-20/12/2026 (decisione di Christian): la diretta del Lazio si ferma da sabato alle 0:00 a domenica
 // alle 9:00, per lasciare le scritture alla Toscana; poi recupera le gare perse (senza notifiche in ritardo).
 const PAUSA_LAZIO = { da: '2026-12-18T23:00:00Z', a: '2026-12-20T08:00:00Z' };
-// Diretta della Toscana: parte quando c'è il secret FONTI_TOSCANA e qui è accesa (dopo l'ok della Legale e di Christian).
-const TOSCANA_ATTIVA = false;
+// Diretta della Toscana: parte quando c'è il secret FONTI_TOSCANA e qui è accesa. Accesa il 18/12/2026 dopo l'ok
+// della Legale (Parte G) e di Christian. Interruttore: se il comitato chiede di smettere, false e si pubblica subito.
+const TOSCANA_ATTIVA = true;
 // Tetti di scritture al giorno di Firestore, dentro il tetto del controllore: Toscana e recupero del Lazio.
 const TETTI_GARE = { toscana: 6_000, recupero: 6_000 };
 

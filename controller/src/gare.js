@@ -22,7 +22,7 @@ import {
 } from './tempi.js';
 import { comeData } from './firestore.js';
 import { gruppiNazionali, righeGara } from './cronometraggio.js';
-import { gruppiToscana, righeToscana } from './toscana.js';
+import { gruppiToscana, righeToscana, lettoreToscana } from './toscana.js';
 import { REGOLE_BASE, codiciAtleta } from './categorie.js';
 import {
   migraRicerca, scrittureRicerca, scrittureNoti, chiaveSquadra,
@@ -624,13 +624,29 @@ export async function aggiornaGare({
 
   // Toscana: le pagine delle classifiche del comitato (gara per gara). Quali pagine sono di oggi si guarda ogni
   // 30 minuti (le pagine si preparano il giorno prima); intanto si usa quello ricordato.
+  // Regole della Parte G (valutazione legale): al massimo un giro ogni 5 minuti, ogni pagina una volta per giro,
+  // e se il sito blocca o rallenta la Toscana si ferma per quel giorno.
+  let lettore = null;
+  const fermaToscana = (motivo) => {
+    stato.tos.ferma = oggi;
+    salvaStato = true;
+    log(`Toscana: il sito ha bloccato o rallentato (${motivo}), mi fermo fino a domani.`);
+  };
   if (fontiToscana) {
+    stato.tos ??= {};
+    lettore = lettoreToscana(scarica);
+  }
+  const toscanaFerma = Boolean(fontiToscana) && stato.tos.ferma === oggi;
+  const troppoPresto = Boolean(fontiToscana) && Boolean(stato.tos.giro) && Date.parse(adesso) - Date.parse(stato.tos.giro) < 270_000;
+  if (toscanaFerma) log('Toscana: ferma per oggi (il sito aveva bloccato o rallentato).');
+  else if (troppoPresto) log('Toscana: ultimo giro meno di 5 minuti fa, salto.');
+  if (fontiToscana && !toscanaFerma && !troppoPresto) {
     const vecchio = !stato.tos?.letto || stato.tos.giorno !== oggi || Date.parse(adesso) - Date.parse(stato.tos.letto) > 30 * 60_000;
     if (vecchio) {
       try {
         const calendario = Object.values((await db.leggi('meta/italia'))?.gare ?? {});
         const nuovi = await gruppiToscana({
-          fonti: fontiToscana, scarica, oggi, ieri: piuGiorni(oggi, -1), calendario, log,
+          fonti: fontiToscana, scarica: lettore.scarica, oggi, ieri: piuGiorni(oggi, -1), calendario, log,
         });
         // (le gare di oggi già trovate restano anche se la pagina dell'elenco per un giro non le mostra)
         const prima = stato.tos?.giorno === oggi ? (stato.tos.gruppi ?? []) : [];
@@ -639,17 +655,24 @@ export async function aggiornaGare({
           const p = prima.find((x) => x.id === g.id);
           if (p) g.sedi[0].pagine = [...new Set([...(p.sedi[0]?.pagine ?? []), ...g.sedi[0].pagine])];
         }
-        stato.tos = { letto: adesso, giorno: oggi, gruppi: [...uniti.values()] };
+        stato.tos = {
+          ...stato.tos, letto: adesso, giorno: oggi, gruppi: [...uniti.values()],
+        };
         salvaStato = true;
       } catch (e) {
         log(`Toscana: elenco non letto (${e.message}).`);
       }
+      if (lettore.blocco) fermaToscana(lettore.blocco);
     }
-    const tos = (stato.tos?.gruppi ?? []).filter((g) => g.dal <= oggi && oggi <= piuGiorni(g.al, 1));
+    const tos = lettore.blocco ? [] : (stato.tos?.gruppi ?? []).filter((g) => g.dal <= oggi && oggi <= piuGiorni(g.al, 1));
     gruppi.push(...tos);
     log(`Toscana: ${tos.length} gare di oggi.`);
   }
   if (!gruppi.length) {
+    if (lettore?.richieste) {
+      stato.tos.giro = adesso;
+      salvaStato = true;
+    }
     if (salvaStato) await db.scrivi('meta/live', stato);
     return { gare: 0 };
   }
@@ -711,15 +734,21 @@ export async function aggiornaGare({
       delete stato.sedi[s.sede].ricalcola;
       salvaStato = true;
     }
+    if (toscana && lettore?.blocco) continue;
     let corpo;
     let lettaToscana = null;
     try {
-      if (toscana) lettaToscana = await righeToscana(s, scarica);
+      if (toscana) lettaToscana = await righeToscana(s, lettore.scarica);
       else corpo = await scarica(nazionale ? `${s.dati}Contatori.json` : fonti.liveGara + s.sede);
     } catch (e) {
+      if (toscana && lettore.blocco) {
+        fermaToscana(lettore.blocco);
+        continue;
+      }
       log(`Sede ${sedeBreve(s.sede)} non letta: ${e.message}`);
       continue;
     }
+    if (toscana && lettore.blocco && stato.tos.ferma !== oggi) fermaToscana(lettore.blocco);
     const firma = toscana ? lettaToscana.firma : impronta(corpo);
     const prima = stato.sedi[s.sede];
     // (con miglioramenti sospetti da confermare si rilegge anche se la fonte non è cambiata)
@@ -855,6 +884,12 @@ export async function aggiornaGare({
       }
     }
     log(`Sede ${s.piscina || sedeBreve(s.sede)} (${g.nome}): ${righe.length} righe, ${ricalcola ? 'PB e SB ricalcolati' : `${righeNuove.length} nuove`}.`);
+  }
+
+  // Toscana: quando c'è stato l'ultimo giro (per non leggerla più di una volta ogni 5 minuti).
+  if (lettore?.richieste) {
+    stato.tos.giro = adesso;
+    salvaStato = true;
   }
 
   // Documenti delle gare toccate.

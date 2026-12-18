@@ -299,4 +299,12 @@ test('Brema: più gare scelte in Admin (una per giorno) messe insieme in una cla
   await aggiornaBrema({ db, config: config(), adesso: '2026-12-13T18:15:00Z', oggi: '2026-12-13', log: (x) => log.push(x) });
   assert.deepEqual(db.docs.get('brema/classifica').squadre.M.map((x) => x.s), ['A']);
   assert.ok(log.some((x) => x.includes('1 gare su 2')));
+  // La sezione è solo del Lazio: una gara toscana scelta per sbaglio non conta (resta una gara normale).
+  db.docs.set('gare/t20', { nome: 'Coppa Caduti di Brema', dal: '2026-12-20', regione: 'Toscana', sedi: ['Livorno'] });
+  db.docs.set('gare/t20/categorie/aa~m', cat('Livorno', 'T', 23000));
+  db.docs.set('config/brema', { ...config(), gare: ['l12', 't20'], versione: 'v3' });
+  await aggiornaBrema({ db, config: config(), adesso: '2026-12-20T18:15:00Z', oggi: '2026-12-20', log: (x) => log.push(x) });
+  assert.deepEqual(db.docs.get('brema/classifica').squadre.M.map((x) => x.s), ['A']);
+  assert.deepEqual(db.docs.get('brema/classifica').gare.map((g) => g.id), ['l12']);
+  assert.ok(log.some((x) => x.includes('non sono del Lazio')));
 });

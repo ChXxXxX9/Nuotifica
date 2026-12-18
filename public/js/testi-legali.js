@@ -12,7 +12,7 @@ const link = (pagina, testo) => `<a href="#/${pagina}">${testo}</a>`;
 // Record, tutte il 29/11); Termini = giorno della Parte D.
 // Coppa Brema (Parte F, 13/12): la data della Privacy è il giorno in cui la sezione va online (da aggiornare qui
 // se si pubblica un altro giorno).
-const DATA_PRIVACY = '13 dicembre 2026';
+const DATA_PRIVACY = '18 dicembre 2026';
 const DATA_TERMINI = '29 novembre 2026';
 
 // Appendice 1: la tabella diventa un elenco di schede (stesse informazioni).
@@ -74,7 +74,7 @@ const privacy = () => `
     <li>per gli atleti sotto i 14 anni le notifiche non riportano il titolo del documento;</li>
     <li>chiunque può chiedere di togliere la propria scheda, o quella del figlio (punto 5).</li>
   </ul>
-  <p><strong>Testi dei documenti.</strong> Leggiamo il testo degli elenchi pubblicati dal Comitato per avvisare chi segue un atleta quando compare in un elenco. Questi testi li cancelliamo a fine stagione.</p>
+  <p><strong>Testi dei documenti.</strong> Leggiamo il testo degli elenchi pubblicati dai comitati per avvisare chi segue un atleta quando compare in un elenco. Questi testi li cancelliamo a fine stagione.</p>
   <p><strong>Per quanto tempo.</strong> I risultati restano come archivio sportivo finché Cloro esiste, salvo richiesta di toglierli.</p>
   <p><strong>Punteggi e classifiche.</strong> Sono calcoli automatici sui tempi, spiegati nelle ${link('domande', 'Domande frequenti')}, e il modo di calcolarli può cambiare nel tempo. Non sono giudizi sulla persona, e non prendiamo decisioni automatiche che abbiano effetti giuridici o simili sulle persone.</p>
 
@@ -170,7 +170,7 @@ const sicurezza = () => `
   <ul>
     <li>Nome, anno di nascita, società e regione dell'atleta.</li>
     <li>Gare, tempi, parziali, posizioni e i punteggi che Cloro calcola da questi, come l'Indice Cloro.</li>
-    <li>Quando l'atleta compare in un elenco pubblicato dal Comitato (ammessi, start list, iscritti).</li>
+    <li>Quando l'atleta compare in un elenco pubblicato da un comitato (ammessi, start list, iscritti).</li>
     <li>I record mondiali, europei e italiani e chi li detiene.</li>
   </ul>
   <p>Sono informazioni già pubblicate da federazioni, comitati e organizzatori delle gare.</p>
