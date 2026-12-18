@@ -290,10 +290,16 @@ export function pagineCandidate(fonti = {}, htmlElenco = '') {
       uscita.add(new URL(p, sito ?? undefined).href);
     } catch { /* indirizzo non valido: si salta */ }
   }
+  // (l'elenco può essere anche la pagina di una città: allora è una pagina da guardare)
+  if (fonti.elenco && /\.html?(\?|#|$)/i.test(fonti.elenco)) uscita.add(new URL(fonti.elenco).href);
   if (htmlElenco && sito) {
+    const radice = new URL(sito);
     for (const l of collegamenti(htmlElenco, fonti.elenco)) {
       const citta = decodeURIComponent(l.url).match(/\/([A-Za-z]+)_20\d{2}_\d{2}_\d{2}_/)?.[1];
       if (citta) uscita.add(new URL(`${citta.toLowerCase()}.htm`, sito).href);
+      // Pagine di città collegate direttamente ("collevaldelsa.htm", nella radice del sito).
+      const u = new URL(l.url);
+      if (u.host === radice.host && /^\/[a-z]+\.html?$/i.test(u.pathname)) uscita.add(u.href);
     }
   }
   return [...uscita];
