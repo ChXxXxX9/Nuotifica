@@ -15,7 +15,8 @@ const esito = { chiavi: Object.keys(f), richieste: 0, pagine: [] };
 let elenco = '';
 if (f.elenco) {
   esito.richieste++;
-  elenco = await scarica(f.elenco).catch(() => '');
+  elenco = await scarica(f.elenco).catch((e) => { esito.erroreElenco = e.message; return ''; });
+  esito.elencoForma = { http: /^https?:\/\//.test(f.elenco), stessoSito: f.sito ? f.elenco.startsWith(f.sito.replace(/\/$/, '')) : null, asp: /\.asp/i.test(f.elenco) };
   writeFileSync(`${uscita}/elenco.html`, elenco);
   esito.elencoTipo = { htm: /\.html?(\?|#|$)/i.test(f.elenco), lunghezza: elenco.length, link: (elenco.match(/<a\b/gi) ?? []).length };
 }
