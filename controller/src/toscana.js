@@ -30,18 +30,51 @@ const STATI = {
 };
 
 /**
- * Le righe di una pagina, ognuna come elenco di celle. Le pagine sono tabelle (una riga di tabella per atleta);
- * se non ci sono tabelle, si usano le righe di testo.
+ * Le righe di una pagina, ognuna come elenco di celle, nell'ordine della pagina. Le pagine delle città sono testo a
+ * spaziatura fissa (<pre>): ogni riga di testo è una riga con una cella sola. Le pagine dell'archivio sono tabelle
+ * (una riga di tabella per atleta). Senza né l'una né l'altra cosa si usano le righe di testo.
  */
 export function righePagina(html = '') {
   const corpo = String(html).replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style)[\s\S]*?<\/\1>/gi, '');
-  const tr = [...corpo.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)];
-  if (tr.length) {
-    return tr.map((m) => [...m[1].matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map((c) => testo(c[1])).filter((c) => c !== ''))
-      .filter((celle) => celle.length);
+  const uscita = [];
+  for (const m of corpo.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>|<pre[^>]*>([\s\S]*?)<\/pre>/gi)) {
+    if (m[1] !== undefined) {
+      const celle = [...m[1].matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map((c) => testo(c[1])).filter((c) => c !== '');
+      if (celle.length) uscita.push(celle);
+    } else {
+      // (qui gli spazi contano: tra la società e il motivo di una squalifica ce ne sono almeno due)
+      for (const linea of m[2].replace(/<br\s*\/?>/gi, '\n').split(/\r?\n/)) {
+        const t = testo(linea.replace(/[ \t]{2,}/g, (x) => '\u0001'.repeat(x.length))).replace(/\u0001+/g, (x) => ' '.repeat(x.length));
+        if (t.trim()) uscita.push([t]);
+      }
+    }
   }
-  return corpo.split(/<br\s*\/?>|\r?\n|<\/p>|<\/div>/i).map((r) => testo(r)).filter(Boolean)
-    .map((r) => r.split(/\s{2,}|\t|\|/).map((c) => c.trim()).filter(Boolean));
+  if (uscita.length) return uscita;
+  return corpo.split(/<br\s*\/?>|\r?\n|<\/p>|<\/div>/i).map((r) => testo(r)).filter(Boolean).map((r) => [r]);
+}
+
+const TEMPO = String.raw`(\d{1,2}'\d{1,2}[.,"]\d{2}|\d{1,2}[.,"]\d{2})`;
+// (una sigla di categoria in fondo al nome, se c'è: "ROSSI ANNA EA 2016")
+const SIGLA_CATEGORIA = /^(EA|EB|ES[AB]?|R1?4?|RA|RAG|R[12]|J[12]?|JU|JUN|C[12]?|CA|CAD|S|SE|SEN|ASS|M\d{2}|U\d{2})$/i;
+
+/** Una riga di testo di una classifica -> celle come nelle tabelle: [posizione o sigla, nome, anno, società, tempo]. */
+export function celleDaTesto(linea = '', staffetta = false) {
+  if (staffetta) {
+    const m = linea.match(new RegExp(String.raw`^\s*(\d{1,3})\s*[).°]?\s+(.+?)\s+${TEMPO}(?=\s|$)`));
+    if (m) return [m[1], m[2], m[3]];
+    const sq = linea.match(/^\s*(SQ\w*|RIT\w*|RT|NP|ASS\w*|NC|FG)\b\.?\s+(.+?)(\s{2,}.*)?$/i);
+    return sq ? [sq[1], sq[2].trim(), (sq[3] ?? '').trim() || sq[1]] : null;
+  }
+  const m = linea.match(new RegExp(String.raw`^\s*(\d{1,3})\s*[).°]?\s+(.+?)\s+((?:19|20)\d{2})\s+(.+?)\s+${TEMPO}(?=\s|$)(.*)$`));
+  const sq = m ? null : linea.match(/^\s*(SQ\w*|RIT\w*|RT|NP|ASS\w*|NC|FG)\b\.?\s+(.+?)\s+((?:19|20)\d{2})\s+(.+)$/i);
+  if (!m && !sq) return null;
+  const [, primo, nomeGrezzo, anno, resto] = m ?? sq;
+  const parole = nomeGrezzo.trim().split(/\s+/);
+  if (parole.length >= 3 && SIGLA_CATEGORIA.test(parole.at(-1))) parole.pop();
+  if (m) return [primo, parole.join(' '), anno, resto.trim(), m[5] + (m[6] ?? '')];
+  // Squalificati: la società e il motivo, separati da almeno due spazi (o tutto società se non si capisce).
+  const [societa, ...motivo] = resto.split(/\s{2,}/);
+  return [primo, parole.join(' '), anno, societa.trim(), motivo.join(' ').trim() || primo];
 }
 
 /** "CALENZANO Domenica 13 Dicembre 2026 ..." -> { citta, data } */
@@ -81,7 +114,8 @@ export function leggiPaginaToscana(html = '', { turno = '' } = {}) {
   let ultimaPosizione = 0;
   let gruppo = 0;
   const perEvento = new Map();
-  for (const celle of righe) {
+  let turnoCorrente = turno;
+  for (let celle of righe) {
     const unita = celle.join(' ');
     if (!info) {
       const dc = leggiDataCitta(unita);
@@ -89,7 +123,8 @@ export function leggiPaginaToscana(html = '', { turno = '' } = {}) {
         info = dc;
         continue;
       }
-      if (!/organizzatrice|classifica gare|gesnuoto/i.test(unita) && unita.length > 3 && !/^\d+\s*[aª°^]?\s*gara\b/i.test(unita)) titolo = unita;
+      if (!titolo && !/organizza|classifica gare|gesnuoto|turno\s+gare|iscritti|^\d{2,4}[A-Z]{2}(-|$)|start\s*list/i.test(unita)
+        && unita.length > 3 && !/^\d+\s*[aª°^]?\s*gara\b/i.test(unita)) titolo = unita;
     }
     if (!vasca) {
       const v = unita.match(/base\s*:?\s*(25|50)\s*m/i);
@@ -107,7 +142,18 @@ export function leggiPaginaToscana(html = '', { turno = '' } = {}) {
       gruppo = 0;
       continue;
     }
+    const turnoTesto = unita.match(/turno\s+gare\s+n\.?\s*ro\s*:?\s*(\d+)/i);
+    if (turnoTesto) {
+      turnoCorrente = `T${turnoTesto[1]}`;
+      continue;
+    }
     if (!evento) continue;
+    // Righe di testo (pagine delle città): si portano alla forma delle celle delle tabelle.
+    if (celle.length === 1) {
+      const daTesto = celleDaTesto(celle[0], evento.gara.staffetta);
+      if (!daTesto) continue;
+      celle = daTesto;
+    }
     const primo = celle[0] ?? '';
     const pos = primo.match(/^(\d+)\s*\)?\.?$/);
     const sigla = primo.toUpperCase().replace(/[^A-Z]/g, '');
@@ -147,7 +193,7 @@ export function leggiPaginaToscana(html = '', { turno = '' } = {}) {
       categoria: evento.categoria,
       sesso: evento.sesso === 'X' ? 'M' : evento.sesso,
       gara: evento.gara,
-      turno,
+      turno: turnoCorrente,
       batteria: 0,
       corsia: null,
       posizione,
@@ -181,8 +227,16 @@ export function leggiPaginaToscana(html = '', { turno = '' } = {}) {
     delete r.gruppo;
     delete r.annoGruppo;
   }
+  // Pagine delle città: "COLLE VAL D'ELSA - CHRISTMAS CUP" (città, poi nome della gara).
+  let citta = info?.citta ?? null;
+  let nomeGara = titolo.replace(/\s+/g, ' ').trim();
+  const diviso = nomeGara.match(/^(.+?)\s+-\s+(.+)$/);
+  if (!citta && diviso) {
+    citta = nomeProprio(diviso[1]);
+    nomeGara = diviso[2];
+  }
   return {
-    titolo: titolo.replace(/\s+/g, ' ').trim(), citta: info?.citta ?? null, data: info?.data ?? null, vasca, crono, righe: uscita,
+    titolo: nomeGara, citta, data: info?.data ?? null, vasca, crono, righe: uscita,
   };
 }
 
@@ -224,32 +278,55 @@ export function dataNelNome(url = '') {
 export const turnoDi = (url = '') => decodeURIComponent(url).match(/_T(\d)\b/i)?.[0].slice(1).toUpperCase() ?? '';
 
 /**
- * Gare toscane di oggi (e di ieri, per quelle su due giorni): dall'elenco si prendono le pagine delle classifiche,
- * si leggono le loro intestazioni e si raggruppano per gara (stesso giorno e stesso titolo). Ogni gara ha una sede
- * con tutte le sue pagine (i turni). L'id è quello della gara nel calendario nazionale, se si riconosce, così a gara
- * finita la fonte nazionale non la ripete.
+ * Pagine delle città da guardare: quelle scritte nel secret ("pagine", indirizzi interi o rispetto a "sito") e quelle
+ * delle città che compaiono nell'elenco dei risultati ("elenco": i file dell'archivio si chiamano CITTA_AAAA_MM_GG_…,
+ * e la pagina della città è "citta.htm" nel sito).
+ */
+export function pagineCandidate(fonti = {}, htmlElenco = '') {
+  const sito = fonti.sito || (fonti.elenco ? new URL('/', fonti.elenco).href : null);
+  const uscita = new Set();
+  for (const p of fonti.pagine ?? []) {
+    try {
+      uscita.add(new URL(p, sito ?? undefined).href);
+    } catch { /* indirizzo non valido: si salta */ }
+  }
+  if (htmlElenco && sito) {
+    for (const l of collegamenti(htmlElenco, fonti.elenco)) {
+      const citta = decodeURIComponent(l.url).match(/\/([A-Za-z]+)_20\d{2}_\d{2}_\d{2}_/)?.[1];
+      if (citta) uscita.add(new URL(`${citta.toLowerCase()}.htm`, sito).href);
+    }
+  }
+  return [...uscita];
+}
+
+/**
+ * Gare toscane di oggi (e di ieri, per quelle su due giorni): si leggono le pagine delle città, si tengono quelle con
+ * la data di oggi e si raggruppano per gara (stesso giorno e stesso titolo). Ogni gara ha una sede con le sue pagine.
+ * L'id è quello della gara nel calendario nazionale, se si riconosce, così a gara finita la fonte nazionale non la
+ * ripete.
  */
 export async function gruppiToscana({
-  fonti, scarica, oggi, ieri, calendario = [], log = console.log, maxPagine = 16,
+  fonti, scarica, oggi, ieri, calendario = [], log = console.log, maxPagine = 24,
 }) {
-  const partenza = fonti?.elenco || fonti?.sito;
-  if (!partenza) return [];
-  const elenco = await scarica(partenza);
+  if (!fonti?.elenco && !fonti?.pagine?.length && !fonti?.sito) return [];
   const giorni = new Set([oggi, ieri].filter(Boolean));
-  let candidati = collegamenti(elenco, partenza);
-  // Con la data nel nome del file si scartano subito le gare di altri giorni.
-  candidati = candidati.filter((c) => {
-    const d = dataNelNome(c.url);
-    return d ? giorni.has(d) : true;
-  }).slice(0, maxPagine);
+  let elenco = '';
+  if (fonti.elenco) {
+    try {
+      elenco = await scarica(fonti.elenco);
+    } catch (e) {
+      log(`Toscana: elenco non letto (${e.message}).`);
+    }
+  }
+  const candidati = pagineCandidate(fonti, elenco).slice(0, maxPagine);
   const pagine = [];
-  for (const c of candidati) {
+  for (const url of candidati) {
     try {
       // eslint-disable-next-line no-await-in-loop
-      const html = await scarica(c.url);
-      const p = leggiPaginaToscana(html, { turno: turnoDi(c.url) });
+      const html = await scarica(url);
+      const p = leggiPaginaToscana(html, { turno: turnoDi(url) });
       if (!p.data || !giorni.has(p.data)) continue;
-      pagine.push({ url: c.url, ...p });
+      pagine.push({ url, ...p });
     } catch (e) {
       log(`Toscana: una pagina non letta (${e.message}).`);
     }

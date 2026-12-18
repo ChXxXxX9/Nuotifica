@@ -83,6 +83,7 @@ test('Toscana: gare di oggi dall\'elenco, riconosciute nel calendario nazionale 
   const scarica = async (url) => {
     richieste.push(url);
     if (url.endsWith('menu.asp')) return elenco;
+    if (url.endsWith('lucca.htm')) return pagina({ data: 'Domenica 13 Dicembre 2026' });
     return pagina();
   };
   const calendario = [
@@ -96,9 +97,14 @@ test('Toscana: gare di oggi dall\'elenco, riconosciute nel calendario nazionale 
   assert.equal(gruppi[0].id, 'n900');
   assert.equal(gruppi[0].regione, 'Toscana');
   assert.equal(gruppi[0].tipo, 'tos');
-  assert.equal(gruppi[0].sedi[0].pagine.length, 2);
-  // La pagina di un altro giorno non si scarica nemmeno.
-  assert.ok(!richieste.some((u) => u.includes('LUCCA')));
+  // Le pagine delle città (dai nomi dei file dell'archivio): si tiene solo quella di oggi.
+  assert.deepEqual(gruppi[0].sedi[0].pagine, ['https://esempio.invalid/colle.htm']);
+  assert.ok(richieste.includes('https://esempio.invalid/lucca.htm'));
+  // Anche le pagine scritte nel secret.
+  const altre = await gruppiToscana({
+    fonti: { sito: 'https://esempio.invalid/', pagine: ['collevaldelsa.htm'] }, scarica, oggi: '2026-12-19', calendario, log: () => {},
+  });
+  assert.deepEqual(altre[0].sedi[0].pagine, ['https://esempio.invalid/collevaldelsa.htm']);
 });
 
 function dbFinto() {
@@ -170,4 +176,43 @@ test('Toscana nel giro delle gare: Lazio in pausa, primo giro senza notifiche, p
   extra += `${riga('5a Gara 50 Rana Esordienti A Femmine', '')}${riga('1)', 'VIOLA ELENA', '2016', 'NUOTO PROVA', '44.00 7,0')}`;
   const tre = await aggiornaGare({ ...argomenti, tetti: { toscana: 100 }, usati: { toscana: 100 } });
   assert.equal(tre.nuoviTempi, 0);
+});
+
+test('Toscana: pagina della città in testo (<pre>), con i due turni', () => {
+  const html = `<html><body><a href="Contagare.asp?loc_pass=prova">PROVA</a><pre>
+COLLE VAL D'ELSA - CHRISTMAS CUP PROVA
+Organizzazione: NUOTO PROVA C.R.Toscano
+Turno gare n.ro: 1 Iscritti alle gare: 862
+Sabato 19 Dicembre 2026 A.V. 08:00 - I.G. 08:45
+400MX-200RA-50SL
+
+1a Gara  400 Misti Ragazzi Femmine
+  1) ROSSI ANNA MARIA            2011 NUOTO PROVA SSD            5'10.20   650,12
+  2) BIANCHI LUCIA        RA     2012 AQUA FINTA                 5'21.45   590,00
+ SQ  NERI GIULIA                 2011 AQUA FINTA          Virata irregolare
+Turno gare n.ro: 2 Iscritti alle gare: 988
+Sabato 19 Dicembre 2026 A.V. 14:30 - I.G. 15:15
+9a Gara  4x50 Stile Libero Esordienti A Maschi
+  1) NUOTO PROVA A                                     1'55.40
+</pre></body></html>`;
+  const p = leggiPaginaToscana(html);
+  assert.equal(p.citta, "Colle Val D'Elsa");
+  assert.equal(p.titolo, 'CHRISTMAS CUP PROVA');
+  assert.equal(p.data, '2026-12-19');
+  assert.equal(p.righe.length, 4);
+  const [a, b, sq, st] = p.righe;
+  assert.equal(a.atleta.nome, 'Rossi Anna Maria');
+  assert.equal(a.anno ?? a.atleta.anno, 2011);
+  assert.equal(a.societa, 'NUOTO PROVA SSD');
+  assert.equal(a.ms, 310_200);
+  assert.equal(a.turno, 'T1');
+  assert.equal(b.atleta.nome, 'Bianchi Lucia');
+  assert.equal(b.ms, 321_450);
+  assert.equal(sq.stato, 'Squalificato');
+  assert.equal(sq.societa, 'AQUA FINTA');
+  assert.equal(st.gara.staffetta, true);
+  assert.equal(st.ms, 115_400);
+  assert.equal(st.turno, 'T2');
+  // Nessuna classifica ancora (pagina di presentazione): nessuna riga.
+  assert.equal(leggiPaginaToscana(html.replace(/1a Gara[\s\S]*<\/pre>/, '</pre>')).righe.length, 0);
 });

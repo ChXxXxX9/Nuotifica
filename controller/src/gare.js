@@ -622,10 +622,10 @@ export async function aggiornaGare({
     log(`Cronometraggio nazionale: ${stato.naz?.gruppi?.length ?? 0} gare in elenco${inCorso.length ? `, in corso: ${inCorso.map((g) => g.nome).join(', ')}` : ''}.`);
   }
 
-  // Toscana: le pagine delle classifiche del comitato (gara per gara). L'elenco delle pagine di oggi si rilegge ogni
-  // 10 minuti (le pagine dei turni compaiono quando il turno comincia); intanto si usa quello ricordato.
+  // Toscana: le pagine delle classifiche del comitato (gara per gara). Quali pagine sono di oggi si guarda ogni
+  // 30 minuti (le pagine si preparano il giorno prima); intanto si usa quello ricordato.
   if (fontiToscana) {
-    const vecchio = !stato.tos?.letto || stato.tos.giorno !== oggi || Date.parse(adesso) - Date.parse(stato.tos.letto) > 10 * 60_000;
+    const vecchio = !stato.tos?.letto || stato.tos.giorno !== oggi || Date.parse(adesso) - Date.parse(stato.tos.letto) > 30 * 60_000;
     if (vecchio) {
       try {
         const calendario = Object.values((await db.leggi('meta/italia'))?.gare ?? {});
