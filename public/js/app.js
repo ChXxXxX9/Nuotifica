@@ -1319,8 +1319,65 @@ async function rinnovaToken(uid) {
   } catch { /* si riprova alla prossima apertura */ }
 }
 
+/**
+ * Aggiornamenti dell'app. All'apertura l'app parte dalla copia sul telefono (veloce) e intanto scarica la versione
+ * nuova, se c'è: prima serviva aprirla e chiuderla due o tre volte. Ora:
+ * - quando l'app torna davanti si controlla se c'è una versione nuova (al massimo ogni 10 minuti);
+ * - appena la versione nuova è pronta, nei primi secondi dopo l'apertura (se non si è ancora toccato niente)
+ *   l'app si ricarica da sola; altrimenti compare "Nuova versione di Cloro · Aggiorna", e se si esce dall'app
+ *   la si prende alla volta dopo, senza perdere niente di quello che si sta scrivendo.
+ */
+function aggiornamentiApp() {
+  const aperturaDa = Date.now();
+  let toccato = false;
+  let pronta = false;
+  let ricaricando = false;
+  let ultimoControllo = Date.now();
+  const avevaVersione = Boolean(navigator.serviceWorker.controller);
+  ['pointerdown', 'keydown'].forEach((t) => window.addEventListener(t, () => { toccato = true; }, { once: true, capture: true }));
+  // (non si ricarica mentre si scrive o con una finestra aperta)
+  const sicuro = () => !document.querySelector('dialog[open], .benvenuto, .novita')
+    && ![...document.querySelectorAll('textarea, input:not([type=search]):not([type=checkbox]):not([type=radio]):not([type=hidden])')]
+      .some((x) => x.value && x.value !== x.defaultValue)
+    && !percorso().startsWith('admin');
+  const ricarica = () => {
+    if (ricaricando) return;
+    ricaricando = true;
+    location.reload();
+  };
+  const mostraBarra = () => {
+    if (document.querySelector('.nuova-versione')) return;
+    const barra = document.createElement('div');
+    barra.className = 'nuova-versione';
+    barra.setAttribute('role', 'status');
+    barra.innerHTML = '<span>Nuova versione di Cloro</span><button type="button" class="bottone bottone-piccolo">Aggiorna</button>';
+    barra.querySelector('button').addEventListener('click', ricarica);
+    document.body.append(barra);
+  };
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    // (la prima installazione non è un aggiornamento)
+    if (!avevaVersione || ricaricando) return;
+    pronta = true;
+    if (!toccato && Date.now() - aperturaDa < 12_000 && sicuro()) ricarica();
+    else if (document.visibilityState === 'hidden' && sicuro()) ricarica();
+    else mostraBarra();
+  });
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'hidden') {
+      if (pronta && sicuro()) ricarica();
+      return;
+    }
+    if (Date.now() - ultimoControllo < 10 * 60_000) return;
+    ultimoControllo = Date.now();
+    try {
+      (await navigator.serviceWorker.getRegistration())?.update();
+    } catch { /* si riprova la prossima volta */ }
+  });
+}
+
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').catch(() => {});
+  aggiornamentiApp();
   navigator.serviceWorker.addEventListener('message', (e) => {
     if (e.data?.tipo === 'apri' && e.data.url) {
       const destinazione = new URL(e.data.url, location.origin);

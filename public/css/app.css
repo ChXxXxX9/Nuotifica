@@ -562,6 +562,29 @@ p { margin: 0; }
 .cerca-classifica { display: block; margin: 4px 0 12px; }
 .cerca-classifica input { padding-left: 16px; }
 
+.nuova-versione {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: calc(var(--barra) + var(--sotto) + 12px);
+  z-index: 59;
+  max-width: 420px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 10px 10px 16px;
+  border-radius: 16px;
+  background: var(--piastrella);
+  border: 1px solid var(--linea);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  font-weight: 800;
+  font-size: 14px;
+  animation: sali 0.35s ease both;
+}
+.nuova-versione .bottone { flex: none; }
+
 .avviso {
   position: fixed;
   left: 50%;
