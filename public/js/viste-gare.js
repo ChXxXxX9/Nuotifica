@@ -413,6 +413,9 @@ export function analisiParziali(r, dist) {
 
 /* ---------- confronto con il personale ---------- */
 
+// Tolto per ora (Christian, 19/12): resta solo il personale scritto nella scheda del tempo.
+const CONFRONTO_ACCESO = false;
+
 /** Passaggi di un tempo (con l'arrivo), come mappa metri -> tempo al passaggio. */
 function passaggiDi(t, sp, dist) {
   const { passaggi } = analisiParziali({ t, sp }, dist);
@@ -553,9 +556,19 @@ export function schedaRisultato({
         </div>
         <span class="dettaglio-dove">${esc([nomeBatt ?? (batteria ? `Batteria ${batteria}` : ''), r.c ? `corsia ${r.c}` : ''].filter(Boolean).join(' · '))}</span>
       </div>
-      ${r.t && r.pp && !r.x ? `<p class="dettaglio-pb ${r.t < r.pp ? '' : 'dettaglio-pb-no'}">${r.t < r.pp ? `${esc(differenza(r.t - r.pp))} sul personale di prima (${esc(tempo(r.pp))})` : r.t === r.pp ? `Uguale al personale (${esc(tempo(r.pp))})` : `${esc(differenza(r.t - r.pp))} dal personale (${esc(tempo(r.pp))})`}</p>`
-    : r.b === 'PB' && r.dp ? `<p class="dettaglio-pb">${esc(differenza(r.dp))} sul personale di prima</p>` : ''}
-      ${confronto && r.k && r.t && !r.x && dist && !/^4x/i.test(codice ?? '') ? '<button type="button" class="bottone bottone-secondario bottone-piccolo confronta-pb" data-confronta>Confronta con il personale</button><div data-confronto></div>' : ''}
+      ${(() => {
+    // Personale (il controllore salva quello di prima in `pp`): migliorato di quanto, o quanto manca.
+    // (il tasto "Confronta con il personale" è pronto ma tolto per ora, decisione di Christian del 19/12)
+    const testo = r.t && r.pp && !r.x
+      ? (r.t < r.pp ? `<b class="buono">${esc(differenza(r.t - r.pp))}</b> sul personale di prima (${esc(tempo(r.pp))})`
+        : r.t === r.pp ? `Uguale al personale (${esc(tempo(r.pp))})`
+          : `<b class="calo">${esc(differenza(r.t - r.pp))}</b> dal personale (${esc(tempo(r.pp))})`)
+      : r.b === 'PB' && r.dp ? `<b class="buono">${esc(differenza(r.dp))}</b> sul personale di prima` : '';
+    const tasto = CONFRONTO_ACCESO && confronto && r.k && r.t && !r.x && dist && !/^4x/i.test(codice ?? '')
+      ? `<button type="button" class="tasto-confronta" data-confronta aria-expanded="false" aria-label="Confronta con il personale" title="Confronta con il personale">${ICONE.confronta}<span>Confronta</span></button>` : '';
+    if (!testo && !tasto) return '';
+    return `<div class="riga-personale"><p class="dettaglio-personale">${testo}</p>${tasto}</div>${tasto ? '<div data-confronto></div>' : ''}`;
+  })()}
       ${nota}
       ${cifre.length ? `<div class="cifre-piccole" style="grid-template-columns:repeat(${cifre.length},minmax(0,1fr))">${cifre.join('')}</div>` : ''}
       ${conParziali ? `
@@ -608,21 +621,9 @@ function rigaRisultato(i, r, {
         <span class="quanto">
           ${r.t ? `<b>${esc(tempo(r.t))}</b>` : `<b class="stato">${esc(r.x ?? '–')}</b>`}
           ${etichette ? `<span class="etichette">${etichette}</span>` : ''}
-          ${rigaPersonale(r)}
         </span>
       </button>
     </li>`;
-}
-
-/**
- * Il personale accanto al tempo: se è migliorato, quello di prima e di quanto ("era 1'02"34 · −0"45"); se no,
- * il personale e quanto manca ("PB 1'01"89 · +0"45"). Il controllore salva il personale di prima in `pp`.
- */
-function rigaPersonale(r) {
-  if (!r.t || !r.pp || r.x) return '';
-  const d = r.t - r.pp;
-  const classe = d < 0 ? 'buono' : d > 0 ? 'calo' : '';
-  return `<small class="vs-pb">${d < 0 ? 'era' : 'PB'} ${esc(tempo(r.pp))} <em class="${classe}">${esc(differenza(d) || '=')}</em></small>`;
 }
 
 /* ---------- classifica: un concentramento o tutti, una categoria o tutte ---------- */
@@ -910,12 +911,12 @@ export async function vistaGara(id) {
       scheda.querySelector('[data-segui]')?.addEventListener('click', (e) => seguiAtleta(e.currentTarget.dataset.segui, e.currentTarget.dataset.nome, e.currentTarget));
       scheda.querySelector('[data-confronta]')?.addEventListener('click', (e) => {
         const box = scheda.querySelector('[data-confronto]');
-        if (box.innerHTML) {
+        const aperto = Boolean(box.innerHTML);
+        e.currentTarget.setAttribute('aria-expanded', String(!aperto));
+        if (aperto) {
           box.innerHTML = '';
-          e.currentTarget.textContent = 'Confronta con il personale';
           return;
         }
-        e.currentTarget.textContent = 'Chiudi il confronto';
         mostraConfronto(box, {
           r: rx.r, codice: rx.codice, vasca: gara.vasca, data: rx.d ?? gara.dal, garaId: id, sx: scelta().cat.sx,
         });

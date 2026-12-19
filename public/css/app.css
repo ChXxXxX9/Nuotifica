@@ -1049,12 +1049,28 @@ p { margin: 0; }
 .fraz-barra i.piu-veloce { background: var(--acqua); border-radius: 6px 0 0 6px; }
 .fraz-barra i.piu-lenta { background: var(--pericolo); border-radius: 0 6px 6px 0; opacity: .85; }
 .fraz-barra-vuota { background: transparent; }
-.risultato .vs-pb { font-size: 11.5px; font-weight: 700; color: var(--tenue); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.risultato .vs-pb em { font-style: normal; font-weight: 800; color: var(--tenue-2); }
-.risultato .vs-pb em.buono { color: var(--acqua); }
-.risultato .vs-pb em.calo { color: var(--pericolo); }
-.dettaglio-pb-no { color: var(--tenue-2); }
-.confronta-pb { align-self: flex-start; margin-top: -4px; }
+.riga-personale { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: -6px; }
+.dettaglio-personale { margin: 0; font-size: 14px; font-weight: 700; color: var(--tenue-2); font-variant-numeric: tabular-nums; }
+.dettaglio-personale b.buono { color: var(--acqua); }
+.dettaglio-personale b.calo { color: var(--pericolo); }
+.tasto-confronta {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 4px 10px 4px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--linea);
+  background: var(--piastrella);
+  color: var(--testo);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.tasto-confronta svg { width: 15px; height: 15px; }
+.tasto-confronta[aria-expanded="true"] { border-color: var(--cloro-testo); color: var(--cloro-testo); }
 .confronto {
   display: flex;
   flex-direction: column;
