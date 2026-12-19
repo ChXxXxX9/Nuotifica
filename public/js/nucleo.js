@@ -135,6 +135,37 @@ export function parametriHash() {
   return new URLSearchParams(location.hash.split('?')[1] ?? '');
 }
 
+/**
+ * Condividi un collegamento a Cloro (WhatsApp o dove si vuole): il foglio di condivisione del telefono, oppure il
+ * link copiato. Chi lo apre senza l'app vede come installarla (vistaSoloApp); con l'app installata si apre lì
+ * (su iPhone i link si aprono in Safari: si incolla il link in Cerca).
+ */
+export async function condividiLink({ titolo, testo, url }) {
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: titolo, text: testo, url });
+      return;
+    } catch (e) {
+      if (e?.name === 'AbortError') return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    avviso('Link copiato: incollalo dove vuoi.');
+  } catch {
+    avviso(url);
+  }
+}
+
+/** Un collegamento a Cloro incollato (in Cerca): la pagina dell'app, se è un link di Cloro. */
+export function linkDiCloro(testo = '') {
+  const m = String(testo).trim().match(/^(?:https?:\/\/)?([a-z0-9.-]+)\/?(#\/(?:gara)\/\S+)$/i);
+  if (!m) return null;
+  const host = m[1].toLowerCase();
+  if (host !== location.host.toLowerCase() && !/^(cloro\.web\.app|cloro\.firebaseapp\.com)$/.test(host)) return null;
+  return m[2];
+}
+
 export function avviso(testo, tipo = 'info') {
   document.querySelectorAll('.avviso').forEach((v) => v.remove());
   const el = document.createElement('div');
@@ -192,6 +223,8 @@ export const ICONE = {
   documento: svg('<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M9 13h6M9 17h6"/>'),
   tribuna: svg('<path d="M3 20h18M5 20v-4h4v-4h4V8h4v12"/>'),
   aggiorna: svg('<path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/>'),
+  lucchetto: svg('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
+  condividiTasto: svg('<path d="M12 3v12M8 7l4-4 4 4"/><path d="M6 11H5v10h14V11h-1"/>'),
   sole: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),
   luna: svg('<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>'),
   scudo: svg('<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>'),

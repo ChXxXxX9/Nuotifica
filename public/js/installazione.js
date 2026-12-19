@@ -1,7 +1,7 @@
 // Cloro si usa solo come app sulla schermata Home: istruzioni per installarla dal browser,
 // trasloco dal vecchio indirizzo. Nel browser Cloro non si apre per nessuno (neanche per l'admin).
 import {
-  stato, api, esc, ICONE, tessera, disegna, piede, dispositivo, memoria, avviso, installata,
+  stato, api, esc, ICONE, tessera, disegna, piede, dispositivo, memoria, avviso, installata, percorso,
 } from './nucleo.js';
 import { CONFIG } from './config.js';
 
@@ -77,26 +77,68 @@ export function passiAggiunta(d) {
     </ol>`;
 }
 
-/** Pagina mostrata a chi apre Cloro nel browser invece che dall'app. */
+// Anteprima finta e sfocata di una gara condivisa: nomi e tempi inventati, mai i dati veri (che si vedono solo
+// nell'app, dopo l'accesso).
+const ANTEPRIMA_GARA = [
+  ['Nome Cognome', 'Società sportiva', '58"41'], ['Nome Cognome', 'Società nuoto', '59"02'],
+  ['Nome Cognome', 'Società sportiva', '59"77'], ['Nome Cognome', 'Nuoto club', '1\'00"35'],
+  ['Nome Cognome', 'Società nuoto', '1\'00"98'],
+];
+const anteprimaGara = () => `
+  <div class="condiviso-anteprima" aria-hidden="true">
+    <div class="condiviso-sfocato">
+      <p class="condiviso-titolo">100 Stile Libero · Categoria</p>
+      ${ANTEPRIMA_GARA.map(([n, s, t], i) => `<div class="condiviso-riga"><b>${i + 1}</b><span>${n}<small>${s}</small></span><em>${t}</em></div>`).join('')}
+    </div>
+    <span class="condiviso-lucchetto">${ICONE.lucchetto}Si vede nell'app</span>
+  </div>`;
+
+/** Pagina mostrata a chi apre Cloro nel browser invece che dall'app (anche da un link condiviso). */
 export function vistaSoloApp() {
   const d = dispositivo();
+  // Link condiviso di una gara: si dice cosa gli hanno mandato, con un'anteprima finta e sfocata.
+  const condiviso = percorso().split('/')[0] === 'gara' && percorso().length > 5;
+  const dopo = d.ios
+    ? 'Su iPhone i link si aprono sempre in Safari: quando hai Cloro, copia il link, apri Cloro dall\'icona <strong>Cl</strong> e incollalo in <strong>Cerca</strong>.'
+    : 'Quando hai Cloro, apri di nuovo il link: si apre direttamente nell\'app. Se si apre ancora qui, copialo e incollalo in <strong>Cerca</strong>, dentro Cloro.';
   disegna(`
     <main class="ospite">
       <div class="ospite-marchio">${tessera()}<span class="logo-parola">cloro</span></div>
+      ${condiviso ? `
+      <p class="condiviso-etichetta">Ti hanno mandato una gara</p>
+      <h1>Per vederla, <em>installa Cloro</em>.</h1>
+      ${anteprimaGara()}
+      <div>
+        <p class="intro">Risultati e classifiche di questa gara sono nell'app. Cloro è gratis e si installa dal sito, senza App Store: ci vuole un minuto.</p>
+      </div>` : `
       <h1>Cloro si usa <em>come app</em>.</h1>
       <div>
         <p class="intro">Il nuoto in diretta sul telefono: gare con batterie e parziali, schede degli atleti, classifiche e una notifica quando escono ammessi, start list e i tempi di chi segui.</p>
         <p class="intro">Si installa dal sito, gratis e senza App Store: la apri al volo dalla schermata Home e le notifiche arrivano davvero. Ci vuole un minuto.</p>
-      </div>
+      </div>`}
       <section class="scheda" style="padding:16px">
         <h2 class="sezione-titolo" style="margin-bottom:6px">${d.ios ? 'Su iPhone' : d.android ? 'Su Android' : 'Dal computer'}</h2>
         ${passiAggiunta(d)}
       </section>
-      <p class="nota">${d.telefono ? 'Hai già aggiunto Cloro? Chiudi il browser e aprila dall\'icona <strong>Cl</strong> sulla schermata Home.' : 'Dal browser Cloro non si apre, nemmeno per chi la gestisce: si usa solo installata.'}</p>
+      ${condiviso && d.telefono ? `
+      <section class="scheda" style="padding:16px">
+        <h2 class="sezione-titolo" style="margin-bottom:6px">Poi apri la gara</h2>
+        <p class="intro" style="margin:0 0 12px">${dopo}</p>
+        <button class="bottone bottone-secondario" data-copia-link>Copia il link della gara</button>
+      </section>` : ''}
+      <p class="nota">${d.telefono ? (condiviso ? 'Hai già Cloro? Copia il link, aprila dall\'icona <strong>Cl</strong> e incollalo in <strong>Cerca</strong>.' : 'Hai già aggiunto Cloro? Chiudi il browser e aprila dall\'icona <strong>Cl</strong> sulla schermata Home.') : 'Dal browser Cloro non si apre, nemmeno per chi la gestisce: si usa solo installata.'}</p>
       <p class="nota">Hai dei dubbi? Leggi le <a href="#/domande">Domande frequenti</a>.</p>
       ${piede()}
     </main>`, (el) => {
     collegaCopia(el);
+    el.querySelector('[data-copia-link]')?.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(location.href);
+        avviso('Link copiato.');
+      } catch {
+        avviso(location.href);
+      }
+    });
     // Il vecchio permesso "dal computer" dell'admin non vale più.
     memoria('admin-pc', null);
     el.querySelector('[data-azione="installa"]')?.addEventListener('click', async () => {

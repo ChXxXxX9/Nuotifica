@@ -2,6 +2,7 @@
 import {
   stato, api, esc, barraTop, tabBar, disegna, caricamento, paginaErrore, ICONE, conCache, giaInCache,
   percorso, parametriHash, memoria, avviso, radice,
+  condividiLink,
 } from './nucleo.js';
 import {
   tempo, differenza, nomeGara, periodo, mese, metri, velocita, oggi, stagioneDi, codici, nomeCodice, ordineGara,
@@ -727,6 +728,7 @@ export async function vistaGara(id) {
     indietro: true,
     azioni: `
       ${live ? `<button class="tasto-icona" data-azione="aggiorna" aria-label="Aggiorna i risultati">${ICONE.aggiorna}</button>` : ''}
+      <button class="tasto-icona" data-azione="condividi" aria-label="Condividi la gara">${ICONE.condividiTasto}</button>
       <button class="tasto-icona ${tribuna ? 'attivo' : ''}" data-azione="tribuna" aria-pressed="${tribuna}" aria-label="Modalità tribuna: caratteri grandi e schermo acceso">${ICONE.tribuna}</button>`,
   })}
       <main class="pagina">
@@ -805,6 +807,12 @@ export async function vistaGara(id) {
       vistaGara(id);
     });
     el.querySelector('[data-azione="aggiorna"]')?.addEventListener('click', () => aggiornaDaRete({ manuale: true }));
+    // (il link porta a quello che si sta guardando: gara, concentramento, categoria e gara nuotata)
+    el.querySelector('[data-azione="condividi"]').addEventListener('click', () => condividiLink({
+      titolo: gara.nome,
+      testo: `${gara.nome}${gara.luogo ? ` · ${gara.luogo}` : ''} su Cloro`,
+      url: `${location.origin}/${location.hash}`,
+    }));
   };
 
   /** Gara con più concentramenti aperta senza dire quale (per esempio da un vecchio collegamento): si sceglie qui. */

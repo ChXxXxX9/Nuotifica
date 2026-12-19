@@ -2,6 +2,7 @@
 import {
   stato, api, esc, barraTop, tabBar, disegna, caricamento, paginaErrore, ICONE, conCache, giaInCache,
   percorso, memoria, avviso, conAttesa, eNascosto, fuoriRicerca,
+  linkDiCloro,
 } from './nucleo.js';
 import {
   tempo, nomeGara, ordineGara, giorno, iniziali, differenza, codici, stagioneCorrente, stagioneDi, nomeStagione,
@@ -276,6 +277,14 @@ export async function vistaAtleti() {
     let giro = 0;
     const esegui = async () => {
       const testo = input.value.trim();
+      // (un link di Cloro incollato, per esempio su iPhone dove i link si aprono in Safari: si va lì)
+      const link = linkDiCloro(testo);
+      if (link) {
+        input.value = '';
+        stato.ricerca = '';
+        location.hash = link;
+        return;
+      }
       stato.ricerca = testo;
       const mio = ++giro;
       if (testo.length < 2) {
