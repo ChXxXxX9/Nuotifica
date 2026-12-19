@@ -508,3 +508,22 @@ test('Toscana: la stessa gara dalla fonte nazionale a gara finita non si rilegge
   const elenco = db.docs.get('meta/gare-italia')?.gare ?? [];
   assert.ok(!elenco.some((g) => g.id === 'n900' || g.id === 'n901'));
 });
+
+test('Toscana: una pagina riusata per un\'altra gara non finisce nella gara di prima', async () => {
+  const { righeToscana } = await import('../src/toscana.js');
+  const sede = { sede: 'tosx', pagine: ['p.htm'], titolo: 'CHRISTMAS CUP PROVA', dal: '2026-12-19', al: '2026-12-19' };
+  let html = paginaCitta();
+  const scarica = async () => html;
+  assert.equal((await righeToscana(sede, scarica)).righe.length, 9);
+  // Stessa pagina, stessa gara con il titolo scritto un po' diverso: si legge.
+  html = paginaCitta().replace(/CHRISTMAS CUP PROVA/g, 'CHRISTMAS CUP PROVA 2026');
+  assert.equal((await righeToscana(sede, scarica)).righe.length, 9);
+  // La pagina ora ha un'altra gara (altro titolo): niente.
+  html = paginaCitta().replace(/CHRISTMAS CUP PROVA/g, 'TROFEO DI NATALE');
+  assert.equal((await righeToscana(sede, scarica)).righe.length, 0);
+  // Stesso titolo ma un altro giorno: niente.
+  html = paginaCitta().replace(/Sabato 19 Dicembre/g, 'Sabato 9 Gennaio').replace(/2026 A\.V/g, '2027 A.V');
+  assert.equal((await righeToscana(sede, scarica)).righe.length, 0);
+  // Sede di prima (senza titolo e giorni): si legge come prima.
+  assert.equal((await righeToscana({ sede: 'tosx', pagine: ['p.htm'] }, scarica)).righe.length, 9);
+});

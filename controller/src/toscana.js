@@ -456,7 +456,15 @@ export async function gruppiToscana({
       regione: 'Toscana',
       tipo: 'tos',
       soloClassifica: true,
-      sedi: [{ sede: `tos${impronta(`${id}`).slice(0, 10)}`, piscina: g.citta ?? '', pagine: g.pagine }],
+      sedi: [{
+        sede: `tos${impronta(`${id}`).slice(0, 10)}`,
+        piscina: g.citta ?? '',
+        pagine: g.pagine,
+        // (per riconoscere una pagina già riusata per un'altra gara: titolo e giorni di questa)
+        titolo: g.titolo ?? '',
+        dal: c?.dal && c.dal <= g.data ? c.dal : g.data,
+        al: c?.al && c.al >= fine ? c.al : fine,
+      }],
     };
   }).filter(Boolean);
 }
@@ -510,7 +518,12 @@ export async function righeToscana(sede, scarica) {
   const righe = [];
   const viste = new Set();
   for (const { url, html } of corpi) {
-    for (const r of leggiPaginaToscana(html, { turno: turnoDi(url) }).righe) {
+    const p = leggiPaginaToscana(html, { turno: turnoDi(url) });
+    // Le pagine si riusano alla gara dopo nella stessa città: una pagina che ora ha un'altra gara (titolo
+    // senza niente in comune) non si legge, e delle righe si tengono solo quelle dei giorni di questa gara.
+    if (sede.titolo && p.titolo && somiglianza(p.titolo, sede.titolo) < 0.5) continue;
+    for (const r of p.righe) {
+      if (sede.dal && r.data && (r.data < sede.dal || r.data > sede.al)) continue;
       if (viste.has(r.id)) continue;
       viste.add(r.id);
       righe.push(r);
