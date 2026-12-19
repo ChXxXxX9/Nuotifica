@@ -13,7 +13,8 @@ if (!f.elenco && !f.pagine?.length) {
 }
 const esito = { chiavi: Object.keys(f), richieste: 0, pagine: [] };
 // G1.1 (Parte G della Legale): pagina principale (note legali in fondo) e robots.txt, una richiesta ciascuna.
-if (f.sito) {
+// (G1.1 fatto il 18/12: la pagina principale e il robots.txt non si richiedono più)
+if (f.sito && process.env.SOLO_PAGINE !== '1') {
   const base = f.sito.replace(/\/$/, '') + '/';
   for (const [nome, url] of [['home', base], ['robots', `${base}robots.txt`]]) {
     esito.richieste++;
@@ -46,14 +47,16 @@ if (f.sito) {
   } catch { /* niente pagina principale */ }
 }
 let elenco = '';
-if (f.elenco) {
+if (f.elenco && process.env.SOLO_PAGINE !== '1') {
   esito.richieste++;
   elenco = await scarica(f.elenco).catch((e) => { esito.erroreElenco = e.message; return ''; });
   esito.elencoForma = { http: /^https?:\/\//.test(f.elenco), stessoSito: f.sito ? f.elenco.startsWith(f.sito.replace(/\/$/, '')) : null, asp: /\.asp/i.test(f.elenco) };
   writeFileSync(`${uscita}/elenco.html`, elenco);
   esito.elencoTipo = { htm: /\.html?(\?|#|$)/i.test(f.elenco), lunghezza: elenco.length, link: (elenco.match(/<a\b/gi) ?? []).length };
 }
-const candidati = pagineCandidate(f, elenco);
+const candidati = process.env.SOLO_PAGINE === '1'
+  ? (f.pagine ?? []).slice(0, 1).map((x) => new URL(x, f.sito).href)
+  : pagineCandidate(f, elenco);
 esito.candidati = candidati.length;
 let n = 0;
 for (const url of candidati.slice(0, 24)) {

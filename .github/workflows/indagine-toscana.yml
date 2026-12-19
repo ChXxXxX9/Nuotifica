@@ -19,6 +19,7 @@ jobs:
       - name: Indagine
         env:
           FONTI_TOSCANA: ${{ secrets.FONTI_TOSCANA }}
+          SOLO_PAGINE: '1'
         run: node misura/toscana.mjs "$RUNNER_TEMP/esiti"
       - name: Esiti (solo cifrati)
         if: always()
