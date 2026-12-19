@@ -291,17 +291,35 @@ async function tieniAcceso(acceso) {
 }
 
 /** Unisce gli eventi di una categoria che arrivano da più sedi. */
-function unisciCategoria(documenti) {
+function unisciCategoria(documenti, { tutte = false } = {}) {
   const eventi = new Map();
-  const piuSedi = documenti.filter(Boolean).length > 1;
+  const sedi = new Set(documenti.filter(Boolean).map((d) => d.sede ?? ''));
+  const piuSedi = tutte ? sedi.size > 1 : documenti.filter(Boolean).length > 1;
   for (const doc of documenti) {
     if (!doc) continue;
     for (const e of doc.eventi ?? []) {
       if (!eventi.has(e.c)) eventi.set(e.c, { c: e.c, n: e.n, b: [] });
-      for (const b of e.b ?? []) eventi.get(e.c).b.push({ ...b, sede: piuSedi ? doc.sede : '' });
+      for (const b of e.b ?? []) {
+        // (in "Tutti" ogni batteria si porta dietro la sua categoria, da mostrare accanto alla posizione)
+        eventi.get(e.c).b.push({ ...b, sede: piuSedi ? doc.sede : '', ...(doc.catNome ? { catBreve: breveCategoria(doc.catNome) } : {}) });
+      }
     }
   }
-  return [...eventi.values()];
+  const tutti = [...eventi.values()];
+  // Con tutte le categorie insieme le gare si mettono nell'ordine solito (stile, poi distanza).
+  return tutte ? tutti.sort((a, b) => ordineGara(a.c) - ordineGara(b.c)) : tutti;
+}
+
+/** Nome corto di una categoria, accanto alla posizione in "Tutti": "Jun", "EsA 15", "M25". */
+export function breveCategoria(nome = '') {
+  const senza = String(nome).replace(/\b(maschi|femmine|maschile|femminile|uomini|donne|misti)\b/gi, '').replace(/\s+/g, ' ').trim();
+  const anno = senza.match(/\b(?:19|20)\d{2}\b/)?.[0];
+  const base = senza.replace(/\b(?:19|20)\d{2}\b/, '').trim();
+  const es = base.match(/^esordienti\s+([abc])\b/i);
+  const master = base.match(/^master\s*(\d+)/i);
+  let corto = es ? `Es${es[1].toUpperCase()}` : master ? `M${master[1]}` : base.slice(0, 3);
+  corto = corto.charAt(0).toUpperCase() + corto.slice(1);
+  return anno ? `${corto} ${anno.slice(2)}` : corto;
 }
 
 /** Posizione di ogni tempo nella classifica complessiva della gara. */
@@ -583,11 +601,11 @@ function costruisciElenco(evento, vista, contesto = {}) {
     righe.push({
       r: x.r, codice: evento.c, batteria: x.b.n, nomeBatt: nomeBatteria(x.b, conTurni), posTot: pos, d: x.b.d, etichette: et,
     });
-    return rigaRisultato(righe.length - 1, x.r, { posizione: pos, sotto: siglaBatteria(x.b), limiti: et });
+    return rigaRisultato(righe.length - 1, x.r, { posizione: pos, sotto: x.b.catBreve ?? siglaBatteria(x.b), limiti: et });
   });
   for (const x of senza) {
     righe.push({ r: x.r, codice: evento.c, batteria: x.b.n, nomeBatt: nomeBatteria(x.b, conTurni), posTot: null });
-    pezzi.push(rigaRisultato(righe.length - 1, x.r, { posizione: '–', sotto: siglaBatteria(x.b) }));
+    pezzi.push(rigaRisultato(righe.length - 1, x.r, { posizione: '–', sotto: x.b.catBreve ?? siglaBatteria(x.b) }));
   }
   return { righe, html: `<ol class="risultati" style="margin-top:12px">${pezzi.join('')}</ol>` };
 }
@@ -617,6 +635,21 @@ export async function vistaGara(id) {
     return;
   }
   const categorie = gara.categorie ?? [];
+  // "Tutti": per ogni sesso con almeno due categorie, tutte le categorie insieme, in un'unica classifica per gara
+  // (gli assoluti). Si leggono i documenti di tutte le sue categorie solo quando si sceglie.
+  const tutteLeCategorie = ['F', 'M'].map((sx) => {
+    const sue = categorie.filter((c) => c.sx === sx);
+    if (sue.length < 2) return null;
+    return {
+      id: `tutti-${sx.toLowerCase()}`,
+      nome: sx === 'F' ? 'Tutte · Femmine' : 'Tutti · Maschi',
+      sx,
+      tutte: true,
+      docs: sue.flatMap((c) => c.docs),
+      nomeDoc: new Map(sue.flatMap((c) => c.docs.map((d) => [d, c.nome]))),
+    };
+  }).filter(Boolean);
+  const scelte = [...tutteLeCategorie, ...categorie];
   if (!categorie.length) {
     disegna(`${barraTop({ indietro: true })}<main class="pagina"><h1 class="titolo-pagina">${esc(gara.nome)}</h1><div class="vuoto"><strong>Ancora nessun risultato</strong>Appena escono li trovi qui.</div></main>${tabBar('gare')}`);
     return;
@@ -635,7 +668,7 @@ export async function vistaGara(id) {
   // Categoria, gara e vista scelte: stanno nell'indirizzo, ma si cambiano senza ricaricare la pagina.
   const scelta = () => {
     const p = parametriHash();
-    const cat = categorie.find((c) => c.id === p.get('c')) ?? categorie.find((c) => c.id === memoria(`cat-${id}`)) ?? categorie[0];
+    const cat = scelte.find((c) => c.id === p.get('c')) ?? scelte.find((c) => c.id === memoria(`cat-${id}`)) ?? categorie[0];
     return { cat, e: p.get('e'), v: p.get('v') };
   };
   const vai = (params) => {
@@ -659,6 +692,8 @@ export async function vistaGara(id) {
   }) => {
     // (gare a gara finita, e gare in diretta che escono solo come classifiche, gara per gara, come in Toscana)
     const soloClassifica = gara.fonte === 'italia' || gara.soloClassifica === true;
+    // ("Tutti": solo la classifica, perché le batterie sono di una categoria alla volta)
+    const senzaBatterie = soloClassifica || cat.tutte === true;
     let elenco = { righe: [], html: '' };
     // L'evento è già quello del concentramento (o di tutti, nella classifica totale). In classifica anche la categoria (k).
     const st = evento ? stagioneDi(evento.b.find((b) => b.d)?.d ?? gara.dal) : null;
@@ -702,17 +737,18 @@ export async function vistaGara(id) {
         </div>
         <a class="bottone bottone-secondario bottone-piccolo link-squadre-gara" href="${esc(indirizzoSquadre())}">Squadre in gara</a>
         <nav class="chips" aria-label="Categorie">
-          ${categorie.map((c) => `<button class="chip" data-c="${esc(c.id)}" aria-pressed="${c.id === cat.id}">${esc(c.nome)}</button>`).join('')}
+          ${scelte.map((c) => `<button class="chip ${c.tutte ? 'chip-tutti' : ''}" data-c="${esc(c.id)}" aria-pressed="${c.id === cat.id}">${esc(c.nome)}</button>`).join('')}
         </nav>
         ${caricando ? '<p class="caricamento" role="status">Carico i risultati…</p>' : evento ? `
           <nav class="chips" aria-label="Gare" style="margin-top:8px">
             ${eventi.map((e) => `<button class="chip" data-e="${esc(e.c)}" aria-pressed="${e.c === evento.c}">${esc(nomeGara(e.c, { breve: true }))}</button>`).join('')}
           </nav>
           <h2 class="evento-titolo">${esc(evento.n || nomeGara(evento.c))}</h2>
-          <p class="sottotitolo">${esc(cat.nome)} · ${soloClassifica || tutti ? '' : `${evento.b.length} ${evento.b.length === 1 ? 'batteria' : 'batterie'} · `}${atleti} ${atleti === 1 ? 'atleta' : 'atleti'}${tutti ? ' in tutti i concentramenti' : ''}</p>
+          <p class="sottotitolo">${esc(cat.nome)} · ${senzaBatterie || tutti ? '' : `${evento.b.length} ${evento.b.length === 1 ? 'batteria' : 'batterie'} · `}${atleti} ${atleti === 1 ? 'atleta' : 'atleti'}${tutti ? ' in tutti i concentramenti' : ''}</p>
           ${soloClassifica ? `<p class="nota" style="margin-top:8px">${gara.fonte === 'italia' ? 'Risultati a gara finita: classifica completa, senza batterie e parziali.' : 'Classifiche gara per gara, appena escono: senza batterie.'}</p>` : ''}
+          ${cat.tutte ? '<p class="nota" style="margin-top:8px">Tutte le categorie insieme, in ordine di tempo. Accanto alla posizione, la categoria.</p>' : ''}
           <div class="segmenti" role="tablist" aria-label="Vista">
-            ${soloClassifica ? '' : `<button class="segmento" role="tab" data-v="batterie" aria-selected="${vista === 'batterie'}">Batterie</button>`}
+            ${senzaBatterie ? '' : `<button class="segmento" role="tab" data-v="batterie" aria-selected="${vista === 'batterie'}">Batterie</button>`}
             <button class="segmento" role="tab" data-v="classifica" aria-selected="${vista === 'classifica'}">Classifica</button>
             ${gara.vasca && ['M', 'F'].includes(cat.sx) ? `<button class="segmento" role="tab" data-v="annata" aria-selected="${vista === 'annata'}">Annata</button>` : ''}
           </div>
@@ -904,7 +940,7 @@ export async function vistaGara(id) {
     const { cat, e, v } = scelta();
     memoria(`cat-${id}`, cat.id);
     const vista = v === 'annata' && gara.vasca && ['M', 'F'].includes(cat.sx) ? 'annata'
-      : gara.fonte === 'italia' || gara.soloClassifica === true || v === 'classifica' ? 'classifica' : 'batterie';
+      : gara.fonte === 'italia' || gara.soloClassifica === true || cat.tutte === true || v === 'classifica' ? 'classifica' : 'batterie';
     let sede = sedeDi();
     const atletaCercato = parametriHash().get('a');
     if (sediGara.length && !sede && !atletaCercato) {
@@ -939,11 +975,14 @@ export async function vistaGara(id) {
       q.delete('a');
       history.replaceState(null, '', `#/gara/${encodeURIComponent(id)}?${q}`);
     }
+    // "Tutti": ogni documento si porta dietro il nome della sua categoria.
+    if (cat.tutte) docs = docs.map((x, i) => (x ? { ...x, catNome: cat.nomeDoc.get(cat.docs[i]) } : x));
     // Le batterie (e l'annata) sono solo del concentramento; la classifica anche di tutti, se si sceglie.
-    const eventi = unisciCategoria(sede ? docs.filter((d) => d && d.sede === sede) : docs);
+    const unisci = (elenco) => unisciCategoria(elenco, { tutte: cat.tutte === true });
+    const eventi = unisci(sede ? docs.filter((d) => d && d.sede === sede) : docs);
     const codice = (eventi.find((x) => x.c === e) ?? eventi[0])?.c;
     const tutti = Boolean(sede) && vista === 'classifica' && parametriHash().get('t') === 'tutti';
-    const evento = (tutti ? unisciCategoria(docs) : eventi).find((x) => x.c === codice);
+    const evento = (tutti ? unisci(docs) : eventi).find((x) => x.c === codice);
     let annate = null;
     if (vista === 'annata' && evento) {
       const st = stagioneDi(evento.b.find((b) => b.d)?.d ?? gara.dal);
