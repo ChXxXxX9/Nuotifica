@@ -750,7 +750,10 @@ export async function aggiornaGare({
     }
     if (toscana && lettore.blocco && stato.tos.ferma !== oggi) fermaToscana(lettore.blocco);
     const firma = toscana ? lettaToscana.firma : impronta(corpo);
-    const prima = stato.sedi[s.sede];
+    // Toscana: se la pagina era già stata vista vuota (solo la presentazione), le prime classifiche sono nuove e
+    // mandano le notifiche (di solito la prima lettura di una sede non ne manda: potrebbe essere a gara iniziata).
+    const vistaVuota = toscana && !stato.sedi[s.sede] && stato.tos?.vuote?.[s.sede];
+    const prima = stato.sedi[s.sede] ?? (vistaVuota ? { firma: stato.tos.vuote[s.sede].firma } : undefined);
     // (con miglioramenti sospetti da confermare si rilegge anche se la fonte non è cambiata)
     if (prima?.firma === firma && !ricalcola && !prima?.sospetti) continue;
 
@@ -763,6 +766,12 @@ export async function aggiornaGare({
     }
     if (toscana && !righe.length) {
       log(`${g.nome}: ancora nessuna classifica.`);
+      if (!stato.sedi[s.sede]) {
+        const ieri = piuGiorni(oggi, -1);
+        stato.tos.vuote = Object.fromEntries(Object.entries(stato.tos.vuote ?? {}).filter(([, v]) => v.giorno >= ieri));
+        stato.tos.vuote[s.sede] = { giorno: oggi, firma };
+        salvaStato = true;
+      }
       continue;
     }
     if (nazionale && !righe.length) {

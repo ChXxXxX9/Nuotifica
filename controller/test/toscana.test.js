@@ -527,3 +527,35 @@ test('Toscana: una pagina riusata per un\'altra gara non finisce nella gara di p
   // Sede di prima (senza titolo e giorni): si legge come prima.
   assert.equal((await righeToscana({ sede: 'tosx', pagine: ['p.htm'] }, scarica)).righe.length, 9);
 });
+
+test('Toscana: pagina vista vuota (presentazione), poi le prime classifiche mandano le notifiche', async () => {
+  const db = dbFinto();
+  db.docs.set('meta/italia', calendarioProva);
+  db.docs.set('meta/live', { indiceV: 3 });
+  const seguito = chiaveAtleta('Neri Andrea', '', 2003);
+  db.docs.set('users/u1', { seguiti: [seguito], tokens: ['tok'], pushOn: true });
+  const presentazione = `<pre>
+Organizzazione: NUOTO PROVA                        C.R.Toscano
+-----------------------------------------------------------------
+                      CHRISTMAS CUP PROVA
+                COLLE VAL D'ELSA  Sabato 19 Dicembre 2026 A.V. 08:00 - I.G. 08:45
+Turno gare n.ro: 1 Iscritti alle gare: 862
+Stampa di presentazione in attesa dell'emissione delle classifiche
+</pre>`;
+  let html = presentazione;
+  const inviati = [];
+  const invio = { async push(token, m) { inviati.push(m); return 'ok'; } };
+  const argomenti = {
+    db, fonti: {}, scarica: async () => html, invio, sito: 'https://x.app', log: () => {},
+    pausaLazio: true, fontiToscana: { sito: 'https://esempio.invalid/', pagine: ['prova.htm'] },
+  };
+  await aggiornaGare({ ...argomenti, adesso: '2026-12-19T08:00:00Z' });
+  assert.equal(db.docs.get('gare/n900'), undefined);
+  assert.ok(Object.keys(db.docs.get('meta/live').tos.vuote).length === 1);
+  // Escono le prime classifiche: sono risultati nuovi, la notifica parte.
+  html = paginaCitta();
+  const due = await aggiornaGare({ ...argomenti, adesso: '2026-12-19T08:06:00Z' });
+  assert.ok(due.nuoviTempi >= 1);
+  assert.equal(inviati.length, 1);
+  assert.equal(db.docs.get('gare/n900').regione, 'Toscana');
+});
