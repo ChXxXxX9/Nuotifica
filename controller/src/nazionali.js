@@ -320,6 +320,8 @@ async function leggiGaraNazionale({
       if (pt) riga.pt = pt;
       if (k && r.ms && tabella) {
         const prima = leggiPrimato(tabella[k]);
+        // (personale di prima, accanto al tempo nell'app; non se i primati contengono già questo tempo)
+        if (prima?.p && prima.p !== r.ms) riga.pp = prima.p;
         if (prima?.p && r.ms < prima.p) {
           riga.b = 'PB';
           riga.dp = r.ms - prima.p;
@@ -344,6 +346,7 @@ async function leggiGaraNazionale({
         if (riga.pt) voce.pt = riga.pt;
         if (riga.b) voce.b = riga.b;
         if (riga.dp) voce.dp = riga.dp;
+        if (riga.pp) voce.pp = riga.pp;
         atleti.get(k).risultati.push(voce);
       }
     }

@@ -61,17 +61,17 @@ const valoreRiga = (r) => `${r.ms ?? r.stato ?? ''}`;
 export function leggiNoti(righe = {}) {
   const noti = new Map();
   for (const [id, testo] of Object.entries(righe)) {
-    // valore | badge | differenza | chiave dell'atleta | letture di un miglioramento sospetto
-    const [v, b, dp, k, s] = String(testo).split('|');
+    // valore | badge | differenza | chiave dell'atleta | letture di un miglioramento sospetto | personale di prima
+    const [v, b, dp, k, s, pp] = String(testo).split('|');
     noti.set(id, {
-      v, b: b || null, dp: dp ? Number(dp) : null, k: k || null, s: s ? Number(s) : 0,
+      v, b: b || null, dp: dp ? Number(dp) : null, k: k || null, s: s ? Number(s) : 0, pp: pp ? Number(pp) : null,
     });
   }
   return noti;
 }
 
 /** Il contrario di leggiNoti, per una riga: si ricorda così com'era (per esempio se in questa lettura manca). */
-export const testoNoto = (n) => [n.v, n.b ?? '', n.dp ?? '', n.k ?? '', n.s || ''].join('|').replace(/\|+$/, '');
+export const testoNoto = (n) => [n.v, n.b ?? '', n.dp ?? '', n.k ?? '', n.s || '', n.pp ?? ''].join('|').replace(/\|+$/, '');
 
 /**
  * Un miglioramento troppo grande sul personale (più dell'8%) può essere un tempo sbagliato della fonte, che di
@@ -161,6 +161,7 @@ export function costruisciSede({
     if (!nuova) {
       if (noto.b) riga.b = noto.b;
       if (noto.dp) riga.dp = noto.dp;
+      if (noto.pp) riga.pp = noto.pp;
     } else if (r.atleta.chiave && r.ms && !r.gara.staffetta && !nascosto) {
       // Personale e stagionale, confrontati con quello che sapevamo prima di questo tempo.
       const percorso = percorsoPrimati(gara.vasca, r.gara.codice, r.sesso);
@@ -180,6 +181,8 @@ export function costruisciSede({
           ...primaQui,
         ];
         const pPrima = precedenti.length ? Math.min(...precedenti.map((x) => x.t)) : null;
+        // (il personale di prima di questo tempo: nell'app accanto al tempo, "PB 1'01"89 · +0"45")
+        if (pPrima) riga.pp = pPrima;
         const stagionali = precedenti.filter((x) => stagione(x.d) === st);
         const sPrima = stagionali.length ? Math.min(...stagionali.map((x) => x.t)) : null;
         sbPrima = sPrima;
@@ -195,6 +198,7 @@ export function costruisciSede({
         }
       } else {
         sbPrima = prima?.st === st ? prima.s : null;
+        if (prima?.p) riga.pp = prima.p;
         if (prima?.p && r.ms < prima.p) {
           riga.b = 'PB';
           riga.dp = r.ms - prima.p;
@@ -212,7 +216,7 @@ export function costruisciSede({
       }
     }
     if (r.atleta.chiave && r.ms && !r.gara.staffetta) visti.set(chiaveVisti, [...primaQui, { t: r.ms, d: dataTempo }]);
-    ricorda[r.id] = [v, riga.b ?? '', riga.dp ?? '', nascosto ? '' : (r.atleta.chiave ?? ''), sospetto || ''].join('|').replace(/\|+$/, '');
+    ricorda[r.id] = [v, riga.b ?? '', riga.dp ?? '', nascosto ? '' : (r.atleta.chiave ?? ''), sospetto || '', riga.pp ?? ''].join('|').replace(/\|+$/, '');
     evento.b.get(chiaveBatt).r.push(riga);
     // Ricalcolo dei PB e SB di una gara già letta: si rifà solo il documento della gara.
     // Miglioramento sospetto: niente notifica né scheda finché non è confermato.
@@ -245,6 +249,7 @@ export function costruisciSede({
       if (riga.pt) voce.pt = riga.pt;
       if (riga.b) voce.b = riga.b;
       if (riga.dp) voce.dp = riga.dp;
+      if (riga.pp) voce.pp = riga.pp;
       if (riga.sp) voce.sp = riga.sp;
       atleti.get(r.atleta.chiave).risultati.push(voce);
     }

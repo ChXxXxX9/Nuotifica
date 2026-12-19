@@ -434,7 +434,10 @@ test('Toscana nel giro: atleta nascosto, tempi impossibili, miglioramenti enormi
   // Personale di prima nei 100 stile: 1'10"00. Un 58"00 è un miglioramento enorme (oltre l'8%).
   db.docs.set('primati/25-100SL-M', { atleti: { [seguito]: '70000|70000|2026' } });
   db.docs.set(`atleti/${seguito}`, {
-    n: 'Neri Andrea', y: 2003, sx: 'M', r: [{ i: 'n800|x', g: 'n800', c: '100SL', v: 25, d: '2026-11-15', t: 70_000 }],
+    n: 'Neri Andrea', y: 2003, sx: 'M', r: [
+      { i: 'n800|x', g: 'n800', c: '100SL', v: 25, d: '2026-11-15', t: 70_000 },
+      { i: 'n800|y', g: 'n800', c: '800SL', v: 25, d: '2026-11-15', t: 520_000 },
+    ],
   });
   db.docs.set('users/u1', { seguiti: [nascosto, seguito], tokens: ['tok'], pushOn: true });
   let dopo = '';
@@ -478,6 +481,19 @@ test('Toscana nel giro: atleta nascosto, tempi impossibili, miglioramenti enormi
     assert.match(inviati[0].titolo, /Nuovo personale/);
     assert.deepEqual(tempi(), [58_000]);
     assert.equal(db.docs.get('primati/25-100SL-M').atleti[seguito].split('|')[0], '58000');
+    // Accanto al tempo, il personale di prima (qui 1'10"00): nella gara e nella scheda.
+    const righe100 = [...db.docs.entries()].filter(([k]) => k.startsWith('gare/n900/categorie/'))
+      .flatMap(([, c]) => c.eventi.filter((e) => e.c === '100SL').flatMap((e) => e.b.flatMap((x) => x.r)));
+    const sua = righe100.find((r) => r.k === seguito);
+    assert.equal(sua.pp, 70_000);
+    assert.equal(sua.b, 'PB');
+    assert.equal(sua.dp, -12_000);
+    assert.equal(db.docs.get(`atleti/${seguito}`).r.find((x) => x.g === 'n900' && x.c === '100SL').pp, 70_000);
+    // Un tempo che non migliora: il personale di prima resta accanto (nessun PB).
+    const neri800 = [...db.docs.entries()].filter(([k]) => k.startsWith('gare/n900/categorie/'))
+      .flatMap(([, c]) => c.eventi.filter((e) => e.c === '800SL').flatMap((e) => e.b.flatMap((x) => x.r))).find((r) => r.k === seguito);
+    assert.equal(neri800.pp, 520_000);
+    assert.equal(neri800.b, undefined);
     assert.equal(db.docs.get(`atleti/${nascosto}`), undefined);
   } finally {
     NASCOSTI.delete(nascosto);

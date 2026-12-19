@@ -5,8 +5,9 @@ import {
   condividiLink,
 } from './nucleo.js';
 import {
-  tempo, differenza, nomeGara, periodo, mese, metri, velocita, oggi, stagioneDi, codici, nomeCodice, ordineGara,
+  tempo, differenza, nomeGara, periodo, mese, metri, velocita, oggi, stagioneDi, codici, nomeCodice, ordineGara, giorno,
 } from './formato.js';
+import { punti } from './punti.js';
 import { codiciPerSesso } from './categorie.js';
 import { seguiAtleta, eSeguito } from './viste-atleti.js';
 import { preparaEtichette, etichetteLimiti, htmlEtichette } from './etichette-limiti.js';
@@ -410,9 +411,111 @@ export function analisiParziali(r, dist) {
   };
 }
 
+/* ---------- confronto con il personale ---------- */
+
+/** Passaggi di un tempo (con l'arrivo), come mappa metri -> tempo al passaggio. */
+function passaggiDi(t, sp, dist) {
+  const { passaggi } = analisiParziali({ t, sp }, dist);
+  return passaggi.length > 1 ? new Map(passaggi.map((p) => [p.m, p.t])) : null;
+}
+
+/** Il personale da confrontare: quello di prima se questo tempo è un PB, altrimenti quello di adesso. */
+export function personaleDaConfrontare({ r, codice, vasca, data, garaId, voci = [] }) {
+  const sue = voci.filter((x) => x.c === codice && Number(x.v) === Number(vasca) && x.t && !x.x
+    && !(x.g === garaId && x.t === r.t));
+  // (a parità di tempo, quello con i passaggi)
+  const meglio = (a, b) => (b.t < a.t || (b.t === a.t && b.sp?.length && !a.sp?.length) ? b : a);
+  if (r.pp && r.t < r.pp) {
+    const prima = sue.filter((x) => (x.d ?? '') <= data);
+    const stesso = prima.filter((x) => x.t === r.pp);
+    if (stesso.length) return { ...stesso.reduce(meglio), prima: true };
+    return { t: r.pp, prima: true };
+  }
+  const migliore = sue.length ? sue.reduce(meglio) : null;
+  if (r.pp && (!migliore || r.pp < migliore.t)) return { t: r.pp };
+  return migliore;
+}
+
+async function mostraConfronto(box, {
+  r, codice, vasca, data, garaId, sx,
+}) {
+  box.innerHTML = '<p class="caricamento">Cerco il personale…</p>';
+  let scheda = null;
+  try {
+    scheda = await api.leggiAtleta(r.k);
+  } catch { /* si confronta con quello che c'è */ }
+  const dist = metri(codice);
+  const pb = personaleDaConfrontare({
+    r, codice, vasca, data, garaId, voci: scheda?.r ?? [],
+  });
+  if (!pb) {
+    box.innerHTML = `<p class="nota">Non c'è ancora un personale in vasca da ${esc(String(vasca))} m da confrontare: questo è il primo tempo che conosciamo.</p>`;
+    return;
+  }
+  const d = r.t - pb.t;
+  const qui = passaggiDi(r.t, r.sp, dist);
+  const suo = passaggiDi(pb.t, pb.sp, dist);
+  let comuni = qui && suo ? [...qui.keys()].filter((m) => suo.has(m)).sort((a, b) => a - b) : [];
+  // (gare lunghe: un passaggio ogni 100 m, più l'arrivo, per non avere 30 righe)
+  if (comuni.length > 16) comuni = comuni.filter((m) => m % 100 === 0 || m === dist);
+  const ptQui = r.pt ?? punti(r.t, codice, sx, vasca, data);
+  const ptSuo = punti(pb.t, codice, sx, vasca, pb.d ?? data);
+  const doveQuando = (x) => [x.d ? giorno(x.d) : '', x.gn ?? ''].filter(Boolean).join(' · ');
+  const classe = (x) => (x < 0 ? 'buono' : x > 0 ? 'calo' : '');
+  // Frazioni tra i passaggi in comune: dove si guadagna e dove si perde.
+  const righe = comuni.map((m, i) => {
+    const da = i ? comuni[i - 1] : 0;
+    const fq = qui.get(m) - (da ? qui.get(da) : 0);
+    const fp = suo.get(m) - (da ? suo.get(da) : 0);
+    return {
+      m, da, q: qui.get(m), p: suo.get(m), cum: qui.get(m) - suo.get(m), fq, fp, df: fq - fp,
+    };
+  });
+  const scala = Math.max(...righe.map((x) => Math.abs(x.df)), 1);
+  const guadagno = righe.length > 1 ? righe.reduce((a, b) => (b.df < a.df ? b : a)) : null;
+  const perdita = righe.length > 1 ? righe.reduce((a, b) => (b.df > a.df ? b : a)) : null;
+  const meta = righe.find((x) => x.m === dist / 2);
+  const tratto = (x) => `${x.da}–${x.m} m`;
+  box.innerHTML = `
+    <div class="confronto">
+      <div class="confronto-testa">
+        <div><small>Questa gara</small><b>${esc(tempo(r.t))}</b><span>${esc(giorno(data))}</span></div>
+        <div class="confronto-diff"><b class="${classe(d)}">${esc(differenza(d) || '=')}</b><small>${d < 0 ? 'meglio' : d > 0 ? 'peggio' : 'uguale'}</small></div>
+        <div><small>${pb.prima ? 'Personale di prima' : 'Personale'}</small><b>${esc(tempo(pb.t))}</b><span>${esc(doveQuando(pb))}</span></div>
+      </div>
+      <div class="confronto-cifre">
+        ${dist ? `<span><small>km/h</small><b>${esc(velocita(dist, r.t).replace(' km/h', ''))}</b><em>${esc(velocita(dist, pb.t).replace(' km/h', ''))}</em></span>` : ''}
+        ${dist ? `<span><small>passo ai 100 m</small><b>${esc(tempo(Math.round((r.t * 100) / dist)))}</b><em>${esc(tempo(Math.round((pb.t * 100) / dist)))}</em></span>` : ''}
+        ${ptQui && ptSuo ? `<span><small>punti</small><b>${ptQui}</b><em>${ptSuo}</em></span>` : ''}
+      </div>
+      <p class="confronto-legenda"><b>Grassetto</b>: questa gara · <em>corsivo</em>: personale</p>
+      ${righe.length > 1 ? `
+        <div class="confronto-passaggi" aria-label="Passaggi a confronto">
+          <div class="cp cp-testa"><span>Metri</span><span>Questa</span><span>PB</span><span>Frazione</span></div>
+          ${righe.map((x) => {
+    const largo = Math.max(Math.round((Math.abs(x.df) / scala) * 50), x.df === 0 ? 0 : 2);
+    return `
+          <div class="cp">
+            <span class="cp-m">${x.m} m</span>
+            <span><b>${esc(tempo(x.q))}</b><small class="${classe(x.cum)}">${esc(differenza(x.cum) || '=')}</small></span>
+            <span><em>${esc(tempo(x.p))}</em></span>
+            <span class="cp-fraz"><i class="cp-barra" aria-hidden="true"><i class="${x.df <= 0 ? 'piu-veloce' : 'piu-lenta'}" style="${x.df <= 0 ? 'right:50%' : 'left:50%'};width:${largo}%"></i></i><small class="${classe(x.df)}">${esc(differenza(x.df) || '=')}</small></span>
+          </div>`;
+  }).join('')}
+          <p class="fraz-nota">Sotto ogni passaggio: quanto sei avanti (−) o indietro (+) rispetto al personale. La barra: la frazione di quel tratto, più veloce (verde) o più lenta (rosso) di quella del personale.</p>
+        </div>
+        <ul class="confronto-frasi">
+          ${guadagno && guadagno.df < 0 ? `<li>Guadagni di più tra <b>${tratto(guadagno)}</b>: <b class="buono">${esc(differenza(guadagno.df))}</b>.</li>` : ''}
+          ${perdita && perdita.df > 0 ? `<li>Perdi di più tra <b>${tratto(perdita)}</b>: <b class="calo">${esc(differenza(perdita.df))}</b>.</li>` : ''}
+          ${meta ? `<li>A metà gara (${meta.m} m) eri <b class="${classe(meta.cum)}">${esc(differenza(meta.cum) || 'pari')}</b> ${meta.cum ? 'rispetto al personale' : 'con il personale'}.</li>` : ''}
+        </ul>`
+    : `<p class="nota">${!qui ? 'Questa gara non ha i passaggi' : !suo ? 'Il personale non ha i passaggi (per esempio se viene da una gara letta a gara finita)' : 'I passaggi delle due gare non si possono confrontare'}: il confronto è solo sul tempo finale.</p>`}
+    </div>`;
+}
+
 /** Scheda di un risultato: tempo, posizioni, punti e parziali disegnati. */
 export function schedaRisultato({
-  r, codice, batteria, nomeBatt, posTot, extra = '', nota = '', rif = '', etichette = [],
+  r, codice, batteria, nomeBatt, posTot, extra = '', nota = '', rif = '', etichette = [], confronto = false,
 }) {
   const dist = metri(codice);
   const { passaggi, frazioni, delta, veloce, lenta } = analisiParziali(r, dist);
@@ -450,7 +553,9 @@ export function schedaRisultato({
         </div>
         <span class="dettaglio-dove">${esc([nomeBatt ?? (batteria ? `Batteria ${batteria}` : ''), r.c ? `corsia ${r.c}` : ''].filter(Boolean).join(' · '))}</span>
       </div>
-      ${r.b === 'PB' && r.dp ? `<p class="dettaglio-pb">${esc(differenza(r.dp))} sul personale di prima</p>` : ''}
+      ${r.t && r.pp && !r.x ? `<p class="dettaglio-pb ${r.t < r.pp ? '' : 'dettaglio-pb-no'}">${r.t < r.pp ? `${esc(differenza(r.t - r.pp))} sul personale di prima (${esc(tempo(r.pp))})` : r.t === r.pp ? `Uguale al personale (${esc(tempo(r.pp))})` : `${esc(differenza(r.t - r.pp))} dal personale (${esc(tempo(r.pp))})`}</p>`
+    : r.b === 'PB' && r.dp ? `<p class="dettaglio-pb">${esc(differenza(r.dp))} sul personale di prima</p>` : ''}
+      ${confronto && r.k && r.t && !r.x && dist && !/^4x/i.test(codice ?? '') ? '<button type="button" class="bottone bottone-secondario bottone-piccolo confronta-pb" data-confronta>Confronta con il personale</button><div data-confronto></div>' : ''}
       ${nota}
       ${cifre.length ? `<div class="cifre-piccole" style="grid-template-columns:repeat(${cifre.length},minmax(0,1fr))">${cifre.join('')}</div>` : ''}
       ${conParziali ? `
@@ -503,9 +608,21 @@ function rigaRisultato(i, r, {
         <span class="quanto">
           ${r.t ? `<b>${esc(tempo(r.t))}</b>` : `<b class="stato">${esc(r.x ?? '–')}</b>`}
           ${etichette ? `<span class="etichette">${etichette}</span>` : ''}
+          ${rigaPersonale(r)}
         </span>
       </button>
     </li>`;
+}
+
+/**
+ * Il personale accanto al tempo: se è migliorato, quello di prima e di quanto ("era 1'02"34 · −0"45"); se no,
+ * il personale e quanto manca ("PB 1'01"89 · +0"45"). Il controllore salva il personale di prima in `pp`.
+ */
+function rigaPersonale(r) {
+  if (!r.t || !r.pp || r.x) return '';
+  const d = r.t - r.pp;
+  const classe = d < 0 ? 'buono' : d > 0 ? 'calo' : '';
+  return `<small class="vs-pb">${d < 0 ? 'era' : 'PB'} ${esc(tempo(r.pp))} <em class="${classe}">${esc(differenza(d) || '=')}</em></small>`;
 }
 
 /* ---------- classifica: un concentramento o tutti, una categoria o tutte ---------- */
@@ -785,11 +902,24 @@ export async function vistaGara(id) {
       const rx = righe[i];
       b.insertAdjacentHTML('afterend', schedaRisultato({
         ...rx,
+        confronto: true,
         rif: [decodeURIComponent(location.hash.replace(/^#\//, '').split('?')[0]), rx.codice ? nomeGara(rx.codice, { breve: true }) : '', rx.nomeBatt,
           rx.r?.n, rx.r?.t ? tempo(rx.r.t) : rx.r?.x].filter(Boolean).join(' · '),
       }));
       const scheda = b.nextElementSibling;
       scheda.querySelector('[data-segui]')?.addEventListener('click', (e) => seguiAtleta(e.currentTarget.dataset.segui, e.currentTarget.dataset.nome, e.currentTarget));
+      scheda.querySelector('[data-confronta]')?.addEventListener('click', (e) => {
+        const box = scheda.querySelector('[data-confronto]');
+        if (box.innerHTML) {
+          box.innerHTML = '';
+          e.currentTarget.textContent = 'Confronta con il personale';
+          return;
+        }
+        e.currentTarget.textContent = 'Chiudi il confronto';
+        mostraConfronto(box, {
+          r: rx.r, codice: rx.codice, vasca: gara.vasca, data: rx.d ?? gara.dal, garaId: id, sx: scelta().cat.sx,
+        });
+      });
       // Dove si piazza questo tempo nelle graduatorie della stagione (Lazio e Italia).
       const { cat } = scelta();
       const riga = righe[i];
