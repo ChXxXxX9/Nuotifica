@@ -7,6 +7,7 @@
 // "Squalifica · punti da confermare" e totale "provvisorio"; tabelle mai mostrate né scaricabili.
 import {
   esc, barraTop, tabBar, disegna, caricamento, paginaErrore, percorso, parametriHash, api, stato, memoria, pocoMovimento, eNascosto, piede,
+  STIVALE,
 } from './nucleo.js';
 import { tempo, giorno } from './formato.js';
 import {
@@ -49,10 +50,6 @@ const fmtOra = new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-di
 const fmtGiorno = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short', timeZone: 'Europe/Rome' });
 const punti = (n) => new Intl.NumberFormat('it-IT').format(n ?? 0);
 
-// Lo stivale (Italia, Sicilia e Sardegna), disegnato a mano: poche centinaia di byte, nessun file.
-const STIVALE = 'M15.3 68.4L25.3 66.0L35.7 55.6L49.0 62.0L56.5 73.0L59.5 85.0L68.4 95.6L78.8 103.4L87.7 109.6L96.6 119.0L107.0 119.6L114.4 127.6L118.2 131.6L125.6 139.0L135.3 143.4L139.0 153.0L143.4 165.0L137.5 178.0L136.0 185.0L142.7 185.4L150.1 175.6L158.3 164.0L157.5 156.0L149.4 150.0L153.8 135.0L160.5 138.0L170.9 143.0L176.4 148.0L178.7 141.6L170.2 131.0L156.1 121.6L144.9 117.4L139.7 112.0L143.9 106.0L135.3 105.0L123.4 102.4L114.4 94.8L110.0 86.0L105.5 73.0L90.7 63.0L86.2 54.0L88.4 45.0L86.2 35.6L96.6 31.0L107.8 31.6L104.8 21.0L107.0 14.0L87.7 10.4L84.0 2.4L72.8 4.4L59.5 7.0L54.2 16.0L41.6 14.0L35.7 23.0L28.2 15.0L20.1 25.6L7.4 26.4L3.7 40.0L7.4 56.0Z'
-  + 'M88.0 188.0L90.7 182.0L101.8 180.0L111.5 183.4L130.8 179.0L129.3 192.0L127.8 203.0L127.5 210.8L118.9 208.4L105.5 200.0L90.7 191.6Z'
-  + 'M25.3 125.0L40.1 119.0L46.1 124.4L48.3 138.0L46.8 154.0L45.3 161.4L38.6 160.0L31.2 166.4L27.9 162.4L29.0 150.0L28.2 138.0L26.0 132.4Z';
 export const svgStivale = (classe = '') => `<svg class="stivale ${classe}" viewBox="-4 -4 190 222" aria-hidden="true"><path pathLength="1" d="${STIVALE}"/></svg>`;
 
 // Animazione d'ingresso (sobria, Parte F3): lo stivale si disegna, l'acqua sale, compare il nome. Solo CSS,

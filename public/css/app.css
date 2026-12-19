@@ -1303,6 +1303,114 @@ legend { font-size: 12px; font-weight: 800; letter-spacing: 2px; text-transform:
 .benvenuto.esce { animation: chiudi 0.45s ease forwards; }
 @keyframes chiudi { to { opacity: 0; transform: scale(1.04); } }
 
+/* ---------- novità: "Ora c'è anche la Toscana" (19/12/2026) ---------- */
+
+.novita {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: var(--fondo);
+  overflow-y: auto;
+  display: flex;
+  justify-content: center;
+  animation: svanisci 0.35s ease reverse both;
+}
+.novita-scena {
+  width: 100%;
+  max-width: 440px;
+  min-height: 100%;
+  padding: calc(28px + var(--sopra)) 22px calc(24px + var(--sotto));
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+}
+.novita-mappa { width: min(62vw, 250px); height: auto; margin: 0 auto 10px; overflow: visible; }
+.nm-stivale {
+  fill: none;
+  stroke: var(--acqua);
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  animation: nm-disegna 1.2s cubic-bezier(0.5, 0, 0.3, 1) 0.15s both;
+}
+@keyframes nm-disegna { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.nm-lazio {
+  fill: var(--acqua);
+  fill-opacity: 0.32;
+  stroke: var(--acqua);
+  stroke-width: 0.8;
+  animation: svanisci 0.5s ease 1.05s reverse both;
+}
+.nm-toscana {
+  fill: var(--cloro);
+  stroke: var(--cloro-testo);
+  stroke-width: 0.8;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: nm-accendi 0.7s cubic-bezier(0.2, 1.5, 0.4, 1) 1.55s both;
+}
+@keyframes nm-accendi {
+  0% { transform: scale(0.2); opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+.nm-onda {
+  fill: none;
+  stroke: var(--cloro-testo);
+  stroke-width: 1.2;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: nm-onda 1.8s ease-out 2s 3 forwards;
+}
+.nm-onda.o2 { animation-delay: 2.6s; }
+@keyframes nm-onda {
+  0% { transform: scale(0.6); opacity: 0.9; }
+  100% { transform: scale(4.2); opacity: 0; }
+}
+.nm-nome {
+  font-family: var(--testi);
+  font-weight: 800;
+  font-size: 9.5px;
+  fill: var(--testo);
+  paint-order: stroke;
+  stroke: var(--fondo);
+  stroke-width: 3px;
+}
+.nm-nome-lazio { fill: var(--tenue-2); animation: svanisci 0.4s ease 1.25s reverse both; }
+.nm-nome-toscana { fill: var(--cloro-testo); animation: sali 0.5s ease 1.9s both; }
+.novita-etichetta {
+  align-self: center;
+  margin: 6px 0 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--piastrella);
+  border: 1px solid var(--linea);
+  color: var(--cloro-testo);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  animation: sali 0.5s ease 2s both;
+}
+.novita h2 {
+  margin: 12px 0 0;
+  font-family: var(--titoli);
+  font-weight: 800;
+  font-size: clamp(22px, 6.6vw, 28px);
+  line-height: 1.12;
+  letter-spacing: -1px;
+  animation: sali 0.6s cubic-bezier(0.2, 0.9, 0.3, 1) 2.1s both;
+}
+.novita-testo { margin: 12px 0 0; color: var(--tenue-2); font-weight: 600; animation: sali 0.6s ease 2.3s both; }
+.novita-dove { margin: 8px 0 0; color: var(--tenue); font-size: 14px; animation: sali 0.6s ease 2.4s both; }
+.novita-tasti { display: grid; gap: 10px; margin-top: 24px; animation: sali 0.6s ease 2.6s both; }
+.novita-tasti .bottone { width: 100%; }
+.novita.esce { animation: chiudi 0.4s ease forwards; }
+.novita.ferma *, .novita.ferma { animation: none !important; }
+.novita.ferma .nm-onda { display: none; }
+
 /* Animazione dell'elenco e passaggi tra pagine */
 .entra > * { animation: sali 0.35s ease both; }
 .entra > *:nth-child(2) { animation-delay: 0.04s; }

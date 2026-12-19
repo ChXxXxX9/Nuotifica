@@ -165,19 +165,18 @@ export async function vistaGare() {
       const r = eNazionale(g) ? 'nazionali' : regioneGara(g);
       if (r) conta.set(r, (conta.get(r) ?? 0) + 1);
     }
-    const n = (k) => (conta.get(k) ? ` (${conta.get(k)})` : '');
     const regioni = REGIONI_GARE.filter((r) => conta.has(r) || r === ambito);
     disegna(`
       ${barraTop()}
       <main class="pagina">
         <h1 class="titolo-pagina">Gare</h1>
-        <p class="sottotitolo">Le gare di tutta Italia: quelle del Lazio e le grandi gare nazionali in diretta, con batterie, finali e parziali; le altre a gara finita.</p>
+        <p class="sottotitolo">Le gare di tutta Italia. In diretta quelle del Lazio e le grandi gare nazionali, con batterie, finali e parziali, e quelle della Toscana, con le classifiche gara per gara; le altre a gara finita.</p>
         <div class="scelte-classifica" style="margin-top:14px">
           <label class="campo-mini">Dove
             <select data-ambito-gare>
-              <option value="tutte" ${ambito === 'tutte' ? 'selected' : ''}>Tutta Italia${tutte ? ` (${tutte.length})` : ''}</option>
-              <option value="nazionali" ${ambito === 'nazionali' ? 'selected' : ''}>Gare nazionali${n('nazionali')}</option>
-              <optgroup label="Regioni">${regioni.map((r) => `<option value="${esc(r)}" ${ambito === r ? 'selected' : ''}>${esc(r)}${n(r)}</option>`).join('')}</optgroup>
+              <option value="tutte" ${ambito === 'tutte' ? 'selected' : ''}>Tutta Italia</option>
+              <option value="nazionali" ${ambito === 'nazionali' ? 'selected' : ''}>Gare nazionali</option>
+              <optgroup label="Regioni">${regioni.map((r) => `<option value="${esc(r)}" ${ambito === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</optgroup>
             </select>
           </label>
         </div>

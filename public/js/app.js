@@ -18,7 +18,7 @@ import { applicaTema, temaScelto } from './tema.js';
 import {
   vistaAtleti, vistaAtleta, leggiSeguiti, leggiAtleta, seguiAtleta,
 } from './viste-atleti.js';
-import { forseBenvenuto } from './benvenuto.js';
+import { forseBenvenuto, novitaToscana } from './benvenuto.js';
 import { avvisoNuovoIndice, avvisoRecord } from './spiegazioni.js';
 import {
   vistaSoloApp, gestisciTrasloco,
@@ -42,6 +42,10 @@ const AVVISO_INDICE = 'indice3';
 const DATA_RECORD = Date.parse('2026-11-29T23:55:00+01:00');
 const AVVISO_RECORD = 'record1';
 
+// Novità della Toscana (19/12/2026): l'animazione una volta sola, a chi aveva già un account.
+const DATA_TOSCANA = Date.parse('2026-12-19T12:00:00+01:00');
+const AVVISO_TOSCANA = 'toscana1';
+
 const giaVisto = (id, uid) => (memoria('visti-avvisi') ?? []).includes(`${id}:${uid}`) || (stato.profilo?.visti ?? []).includes(id);
 const segnaAvvisoVisto = (id, uid) => {
   memoria('visti-avvisi', [...new Set([...(memoria('visti-avvisi') ?? []), `${id}:${uid}`])]);
@@ -49,11 +53,32 @@ const segnaAvvisoVisto = (id, uid) => {
   api.segnaVisto?.(uid, id).catch(() => {});
 };
 
+/** "Ora c'è anche la Toscana", una volta sola per account (dopo gli altri avvisi, mai insieme). */
+function forseAvvisoToscana(creato) {
+  const uid = stato.utente?.uid;
+  if (!uid || !stato.profilo || giaVisto(AVVISO_TOSCANA, uid)) return;
+  if (creato && creato >= DATA_TOSCANA) return;
+  setTimeout(() => {
+    if (document.querySelector('.benvenuto, .novita, dialog[open]')) return;
+    novitaToscana({
+      quandoVisto: () => segnaAvvisoVisto(AVVISO_TOSCANA, uid),
+      apriGare: () => {
+        memoria('ambito-gare', 'Toscana');
+        if (percorso() === 'gare') mostra();
+        else location.hash = '#/gare';
+      },
+    });
+  }, 900);
+}
+
 /** L'annuncio della sezione Record, una volta sola per account (dopo quello dell'Indice, mai insieme). */
 function forseAvvisoRecord(creato) {
   const uid = stato.utente?.uid;
-  if (!uid || !stato.profilo || giaVisto(AVVISO_RECORD, uid)) return;
-  if (creato && creato >= DATA_RECORD) return;
+  if (!uid || !stato.profilo) return;
+  if (giaVisto(AVVISO_RECORD, uid) || (creato && creato >= DATA_RECORD)) {
+    forseAvvisoToscana(creato);
+    return;
+  }
   setTimeout(() => {
     if (document.querySelector('.benvenuto, dialog[open]')) return;
     avvisoRecord({ quandoVisto: () => segnaAvvisoVisto(AVVISO_RECORD, uid) });
