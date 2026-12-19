@@ -710,7 +710,7 @@ export async function vistaGara(id) {
           </nav>
           <h2 class="evento-titolo">${esc(evento.n || nomeGara(evento.c))}</h2>
           <p class="sottotitolo">${esc(cat.nome)} · ${soloClassifica || tutti ? '' : `${evento.b.length} ${evento.b.length === 1 ? 'batteria' : 'batterie'} · `}${atleti} ${atleti === 1 ? 'atleta' : 'atleti'}${tutti ? ' in tutti i concentramenti' : ''}</p>
-          ${soloClassifica ? `<p class="nota" style="margin-top:8px">${gara.fonte === 'italia' ? 'Risultati a gara finita: classifica completa, senza batterie e parziali.' : 'Classifiche gara per gara, appena escono: senza batterie e parziali.'}</p>` : ''}
+          ${soloClassifica ? `<p class="nota" style="margin-top:8px">${gara.fonte === 'italia' ? 'Risultati a gara finita: classifica completa, senza batterie e parziali.' : 'Classifiche gara per gara, appena escono: senza batterie.'}</p>` : ''}
           <div class="segmenti" role="tablist" aria-label="Vista">
             ${soloClassifica ? '' : `<button class="segmento" role="tab" data-v="batterie" aria-selected="${vista === 'batterie'}">Batterie</button>`}
             <button class="segmento" role="tab" data-v="classifica" aria-selected="${vista === 'classifica'}">Classifica</button>

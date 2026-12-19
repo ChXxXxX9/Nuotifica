@@ -131,7 +131,7 @@ export function leggiIntestazioneGara(resto = '') {
 
 /**
  * Una pagina delle classifiche -> { titolo, citta, data, vasca, righe }. Ogni riga ha la stessa forma delle righe
- * della diretta del Lazio (vedi live.js), senza batterie, corsie e parziali (la pagina non li ha).
+ * della diretta del Lazio (vedi live.js), senza batterie e corsie (la pagina non le ha); i parziali, se ci sono.
  */
 export function leggiPaginaToscana(html = '', { turno = '' } = {}) {
   const righe = righePagina(html);
@@ -204,6 +204,22 @@ export function leggiPaginaToscana(html = '', { turno = '' } = {}) {
       continue;
     }
     if (!evento) continue;
+    // Passaggi sotto la riga dell'atleta (" 50m  0'28.44 ()   100m  1'01.03 (32'59) …"): i parziali.
+    if (/^\d{2,4}\s*m\s+\d/i.test(unita)) {
+      const ultima = uscita.at(-1);
+      if (ultima && ultima.evento === evento && !evento.gara.staffetta && ultima.ms) {
+        const distanza = Number(String(evento.gara.codice ?? '').match(/^\d+/)?.[0] ?? 0);
+        for (const m of unita.matchAll(/(\d{2,4})\s*m\s+((?:\d{1,2}')?\d{1,2}[.,]\d{2})/gi)) {
+          const metri = Number(m[1]);
+          const tempo = inMs(m[2].replace(',', '.'));
+          if (metri > 0 && tempo && (!distanza || metri < distanza) && !ultima.parziali.some((x) => x.m === metri)) {
+            ultima.parziali.push({ m: metri, ms: tempo, p: null });
+          }
+        }
+        ultima.parziali.sort((a, b) => a.m - b.m);
+      }
+      continue;
+    }
     // Righe di testo (pagine delle città): si portano alla forma delle celle delle tabelle.
     if (celle.length === 1) {
       const daTesto = celleDaTesto(celle[0], evento.gara.staffetta);
@@ -255,6 +271,8 @@ export function leggiPaginaToscana(html = '', { turno = '' } = {}) {
     const riga = {
       id: `${evento.chiaveTurno ? `${evento.chiaveTurno}-` : ''}${evento.numero}-${evento.gara.staffetta ? `${slug(societa)}-${posizione ?? sigla}` : `${slug(nomeBello)}-${anno ?? ''}`}`,
       categoria: categoriaRiga(evento, celle.sigla ?? ''),
+      // (categoria presa dalla sigla dell'atleta: le posizioni ripartono per categoria, non per anno)
+      daSigla: categoriaRiga(evento, celle.sigla ?? '') !== categoriaRiga(evento, ''),
       sesso: evento.sesso === 'X' ? 'M' : evento.sesso,
       gara: evento.gara,
       turno: turnoCorrente,
@@ -273,6 +291,7 @@ export function leggiPaginaToscana(html = '', { turno = '' } = {}) {
       },
       societa: String(societa ?? '').trim(),
       parziali: [],
+      evento,
       gruppo,
       annoGruppo: anno,
     };
@@ -288,13 +307,17 @@ export function leggiPaginaToscana(html = '', { turno = '' } = {}) {
     const annoDi = new Map();
     for (const r of righeEvento) if (!annoDi.has(r.gruppo) && r.annoGruppo) annoDi.set(r.gruppo, r.annoGruppo);
     // (l'anno dell'atleta, se c'è: i squalificati in fondo alla gara non sono dell'ultimo gruppo)
-    for (const r of righeEvento) if (r.annoGruppo || annoDi.has(r.gruppo)) r.categoria = `${r.categoria} ${r.annoGruppo || annoDi.get(r.gruppo)}`;
+    for (const r of righeEvento) {
+      if (!r.daSigla && (r.annoGruppo || annoDi.has(r.gruppo))) r.categoria = `${r.categoria} ${r.annoGruppo || annoDi.get(r.gruppo)}`;
+    }
   }
   // Turni in ordine di orario: T1, T2… (solo da mostrare; nell'id c'è data e ora, che non cambiano).
   const ordineTurni = [...new Set(blocchi.map((b) => `${b.data}${b.ora}`))].sort();
   for (const r of uscita) {
     if (r.blocco && ordineTurni.length > 1) r.turno = `T${ordineTurni.indexOf(`${r.blocco.data}${r.blocco.ora}`) + 1}`;
     delete r.blocco;
+    delete r.evento;
+    delete r.daSigla;
     delete r.gruppo;
     delete r.annoGruppo;
   }

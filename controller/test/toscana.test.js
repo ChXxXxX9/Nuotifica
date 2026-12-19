@@ -290,6 +290,9 @@ test('Toscana: pagina della città nel formato vero (turni, sigle, pari merito, 
   assert.equal(a.categoria, 'Juniores Maschi');
   assert.equal(a.ms, 522_190);
   assert.equal(a.societa, 'NUOTO PROVA');
+  // Passaggi sotto la riga: parziali (senza l'arrivo).
+  assert.deepEqual(a.parziali, [{ m: 50, ms: 28_780, p: null }]);
+  assert.deepEqual(b.parziali, []);
   assert.equal(b.categoria, 'Cadetti Maschi');
   // Pari merito: stessa posizione, nessuna classifica nuova (niente anno nella categoria).
   assert.equal(c.posizione, 2);
@@ -558,4 +561,29 @@ Stampa di presentazione in attesa dell'emissione delle classifiche
   assert.ok(due.nuoviTempi >= 1);
   assert.equal(inviati.length, 1);
   assert.equal(db.docs.get('gare/n900').regione, 'Toscana');
+});
+
+test('Toscana: gara UNICA con la classifica per categoria (le posizioni ripartono) e i parziali', () => {
+  const p = leggiPaginaToscana(`<pre>
+                                      CHRISTMAS CUP PROVA
+            COLLE VAL D'ELSA  Sabato 19 Dicembre 2026 A.V. 08:00 - I.G. 08:45
+                              Base: 25mt - Crono: Automatico
+-----------------------------------------------------------------------------------------------------
+  1a  Gara     400 Misti  UNICA  (Rag,Jun,Cad.,Sen.)  Maschi
+-----------------------------------------------------------------------------------------------------
+  1 ROSSI MARIO                 C  2008 NUOTO PROVA                        4'31.66  10,0 *
+ 50m  0'28.44 ()          100m  1'01.03 (32'59)    150m  1'36.46 (35'43)    200m  2'11.08 (34'62)
+ 250m  2'48.76 (37'68)    300m  3'27.73 (38'97)    350m  4'00.01 (32'28)    400m  4'31.66 (31'65)
+  2 BIANCHI LUCA                C  2007 AQUA FINTA                         5'39.84   7,0 *
+  1 VERDI PAOLO              J  2009 NUOTO PROVA                        4'44.05  10,0 *
+  2 NERI ANDREA              J  2010 AQUA FINTA                         4'52.13   7,0 *
+  1 GIALLI LUCA              R  2011 AQUA FINTA                         4'32.89  10,0 *
+</pre>`);
+  assert.deepEqual(p.righe.map((r) => r.categoria), ['Cadetti Maschi', 'Cadetti Maschi', 'Juniores Maschi', 'Juniores Maschi', 'Ragazzi Maschi']);
+  assert.deepEqual(p.righe.map((r) => r.posizione), [1, 2, 1, 2, 1]);
+  assert.equal(p.righe[0].gara.codice, '400MI');
+  assert.deepEqual(p.righe[0].parziali.map((x) => x.m), [50, 100, 150, 200, 250, 300, 350]);
+  assert.equal(p.righe[0].parziali[0].ms, 28_440);
+  assert.equal(p.righe[0].parziali.at(-1).ms, 240_010);
+  assert.equal(p.righe[1].parziali.length, 0);
 });
