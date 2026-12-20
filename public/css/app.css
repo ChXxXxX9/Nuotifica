@@ -1213,6 +1213,61 @@ body.tribuna .evento-titolo { font-size: 32px; }
 .grafico .linea { fill: none; stroke: var(--cloro); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
 .grafico .punto { fill: var(--fondo); stroke: var(--cloro); stroke-width: 2.5; }
 .grafico .punto-pb { fill: var(--cloro); }
+.grafico .stagione { stroke: var(--linea); stroke-width: 1; stroke-dasharray: 2 4; }
+.grafico .etichetta-stagione { font-size: 10px; }
+
+/* Onda dell'andamento: con il dito sopra si legge ogni tempo */
+.onda { position: relative; padding-top: 56px; color: var(--cloro); outline: none; border-radius: 12px; }
+.onda:focus-visible { box-shadow: 0 0 0 2px var(--cloro-testo); }
+.onda svg { touch-action: pan-y; cursor: crosshair; }
+.onda-info {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  column-gap: 8px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: var(--piastrella-2);
+  border: 1px solid var(--linea);
+  color: var(--testo);
+  white-space: nowrap;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+.onda-info b { font-family: var(--titoli); font-size: 17px; }
+.onda-info em { font-style: normal; font-weight: 800; font-size: 13px; }
+.onda-info em.calo { color: var(--pericolo); }
+.onda-info small { grid-column: 1 / -1; color: var(--tenue-2); font-size: 11.5px; font-weight: 700; max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+.onda-linea { fill: none; stroke: var(--cloro); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.onda-fondo { fill: url(#onda-sfumata); stroke: none; }
+.onda-pb { fill: var(--cloro); stroke: var(--fondo); stroke-width: 2; }
+.onda-guida { stroke: var(--tenue); stroke-width: 1; stroke-dasharray: 3 3; }
+.onda-punto { fill: var(--fondo); stroke: var(--testo); stroke-width: 2.5; }
+.onda.sul-pb .onda-punto { stroke: var(--cloro); }
+
+/* Pagina di un personale */
+.sopratitolo { margin: 0 0 2px; font-size: 13px; font-weight: 800; }
+.sopratitolo a { color: var(--cloro-testo); text-decoration: none; }
+a.personale { text-decoration: none; }
+.personale .personale-quante { color: var(--cloro-testo); font-weight: 800; margin-top: 2px; }
+.personale-testa { display: flex; flex-direction: column; gap: 2px; margin-top: 16px; }
+.personale-testa small { color: var(--tenue); font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px; }
+.personale-testa b { font-family: var(--titoli); font-size: 40px; line-height: 1.05; letter-spacing: -1px; font-variant-numeric: tabular-nums; }
+.personale-testa span { color: var(--tenue-2); font-weight: 700; font-size: 14px; }
+.scegli-ordine {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--linea);
+  background: var(--piastrella);
+  color: var(--testo);
+}
+.gare-distanza .voce-storico { text-decoration: none; }
 
 .storico { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .storico a {

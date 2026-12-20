@@ -16,7 +16,7 @@ import {
 import { vistaConsigli, vistaAdmin, eAdmin } from './viste-consigli.js';
 import { applicaTema, temaScelto } from './tema.js';
 import {
-  vistaAtleti, vistaAtleta, leggiSeguiti, leggiAtleta, seguiAtleta,
+  vistaAtleti, vistaAtleta, vistaPersonale, vistaPrestazione, leggiSeguiti, leggiAtleta, seguiAtleta,
 } from './viste-atleti.js';
 import { forseBenvenuto, novitaToscana } from './benvenuto.js';
 import { avvisoNuovoIndice, avvisoRecord } from './spiegazioni.js';
@@ -1170,6 +1170,10 @@ async function mostra() {
   if (p === 'gare') return vistaGare();
   if ((m = p.match(/^gara\/([\w-]+)$/))) return vistaGara(m[1]);
   if (p === 'atleti') return vistaAtleti();
+  if ((m = p.match(/^atleta\/([^/]+)\/gara\/([^/]+)$/))) {
+    return vistaPersonale(decodeURIComponent(m[1]), decodeURIComponent(m[2]), Number(new URLSearchParams(location.hash.split('?')[1] ?? '').get('v')) || null);
+  }
+  if ((m = p.match(/^atleta\/([^/]+)\/tempo$/))) return vistaPrestazione(decodeURIComponent(m[1]), new URLSearchParams(location.hash.split('?')[1] ?? '').get('i') ?? '');
   if ((m = p.match(/^atleta\/(.+)$/))) return vistaAtleta(decodeURIComponent(m[1]));
   if (p === 'classifiche') return vistaClassifiche();
   if (p === 'squadre') return vistaSquadre(new URLSearchParams(location.hash.split('?')[1] ?? '').get('q') ?? '');

@@ -2,7 +2,7 @@
 import {
   stato, api, esc, barraTop, tabBar, disegna, caricamento, paginaErrore, ICONE, conCache, giaInCache,
   percorso, memoria, avviso, conAttesa, eNascosto, fuoriRicerca,
-  linkDiCloro,
+  linkDiCloro, parametriHash,
 } from './nucleo.js';
 import {
   tempo, nomeGara, ordineGara, giorno, iniziali, differenza, codici, stagioneCorrente, stagioneDi, nomeStagione,
@@ -336,38 +336,339 @@ function personali(risultati) {
   return migliori;
 }
 
-function grafico(punti) {
+/* ---------- andamento dei tempi: un'onda, con il dito sopra si legge ogni tempo ---------- */
+
+/** Curva morbida che passa per tutti i punti senza "rimbalzi" (cubica monotona, Fritsch-Carlson). */
+function percorsoMorbido(pts) {
+  const n = pts.length;
+  if (n < 2) return '';
+  const f = (x) => x.toFixed(1);
+  if (n === 2) return `M${f(pts[0].x)},${f(pts[0].y)} L${f(pts[1].x)},${f(pts[1].y)}`;
+  const dx = [];
+  const m = [];
+  for (let i = 0; i < n - 1; i++) {
+    dx.push(pts[i + 1].x - pts[i].x);
+    m.push((pts[i + 1].y - pts[i].y) / dx[i]);
+  }
+  const t = [m[0]];
+  for (let i = 1; i < n - 1; i++) t.push(m[i - 1] * m[i] <= 0 ? 0 : (m[i - 1] + m[i]) / 2);
+  t.push(m[n - 2]);
+  for (let i = 0; i < n - 1; i++) {
+    if (m[i] === 0) {
+      t[i] = 0;
+      t[i + 1] = 0;
+    } else {
+      const a = t[i] / m[i];
+      const b = t[i + 1] / m[i];
+      const q = a * a + b * b;
+      if (q > 9) {
+        const tau = 3 / Math.sqrt(q);
+        t[i] = tau * a * m[i];
+        t[i + 1] = tau * b * m[i];
+      }
+    }
+  }
+  let d = `M${f(pts[0].x)},${f(pts[0].y)}`;
+  for (let i = 0; i < n - 1; i++) {
+    const h = dx[i] / 3;
+    d += ` C${f(pts[i].x + h)},${f(pts[i].y + t[i] * h)} ${f(pts[i + 1].x - h)},${f(pts[i + 1].y - t[i + 1] * h)} ${f(pts[i + 1].x)},${f(pts[i + 1].y)}`;
+  }
+  return d;
+}
+
+/**
+ * L'andamento di una gara: un'onda dal primo tempo all'ultimo (più in alto = più veloce). Di base è segnato il
+ * personale; scorrendo con il dito (o con il mouse, o con le frecce) si legge ogni tempo: data, gara, distanza
+ * dal personale. I punti sono in ordine e alla stessa distanza tra loro, così anche 50 gare si leggono.
+ */
+function graficoOnda(punti) {
   if (punti.length < 2) {
-    return '<p class="nota" style="padding:8px 4px">Serve almeno un altro tempo in questa gara per disegnare i progressi.</p>';
+    return '<p class="nota" style="padding:8px 4px">Serve almeno un altro tempo in questa gara per disegnare l\'onda.</p>';
   }
   const L = 340;
-  const A = 150;
-  const m = { s: 46, d: 10, a: 12, b: 24 };
+  const A = 160;
+  const m = { s: 46, d: 12, a: 16, b: 22 };
   const tempi = punti.map((p) => p.t);
   const min = Math.min(...tempi);
   const max = Math.max(...tempi);
-  const margine = Math.max((max - min) * 0.12, 200);
+  const margine = Math.max((max - min) * 0.14, 150);
   const y0 = min - margine;
   const y1 = max + margine;
-  const date = punti.map((p) => new Date(`${p.d}T12:00:00`).getTime());
-  const x0 = Math.min(...date);
-  const x1 = Math.max(...date) === x0 ? x0 + 1 : Math.max(...date);
-  const X = (d) => m.s + ((d - x0) / (x1 - x0)) * (L - m.s - m.d);
-  // Più in alto = più veloce.
+  const X = (i) => m.s + (i / (punti.length - 1)) * (L - m.s - m.d);
   const Y = (t) => m.a + ((t - y0) / (y1 - y0)) * (A - m.a - m.b);
-  const migliore = Math.min(...tempi);
-  const percorsoLinea = punti.map((p, i) => `${i ? 'L' : 'M'}${X(date[i]).toFixed(1)},${Y(p.t).toFixed(1)}`).join(' ');
+  const pts = punti.map((p, i) => ({ x: X(i), y: Y(p.t) }));
+  const linea = percorsoMorbido(pts);
+  const fondo = `${linea} L${pts[pts.length - 1].x.toFixed(1)},${A - m.b} L${pts[0].x.toFixed(1)},${A - m.b} Z`;
+  const iPb = tempi.indexOf(min);
+  // Cambi di stagione: una riga leggera con la stagione.
+  const stagioni = punti.map((p, i) => (i && stagioneDi(p.d) !== stagioneDi(punti[i - 1].d) ? i : -1)).filter((i) => i > 0);
   return `
-    <svg viewBox="0 0 ${L} ${A}" role="img" aria-label="Andamento dei tempi: dal ${esc(giorno(punti[0].d))} al ${esc(giorno(punti[punti.length - 1].d))}, migliore ${esc(tempo(migliore))}">
-      <line class="asse" x1="${m.s}" x2="${L - m.d}" y1="${Y(min)}" y2="${Y(min)}" stroke-dasharray="3 4"/>
-      <line class="asse" x1="${m.s}" x2="${L - m.d}" y1="${Y(max)}" y2="${Y(max)}" stroke-dasharray="3 4"/>
-      <text class="etichetta" x="${m.s - 6}" y="${Y(min) + 4}" text-anchor="end">${esc(tempo(min))}</text>
-      <text class="etichetta" x="${m.s - 6}" y="${Y(max) + 4}" text-anchor="end">${esc(tempo(max))}</text>
-      <path class="linea" d="${percorsoLinea}"/>
-      ${punti.map((p, i) => `<circle class="punto ${p.t === migliore ? 'punto-pb' : ''}" cx="${X(date[i]).toFixed(1)}" cy="${Y(p.t).toFixed(1)}" r="4.5"/>`).join('')}
-      <text class="etichetta" x="${m.s}" y="${A - 4}">${esc(giorno(punti[0].d))}</text>
-      <text class="etichetta" x="${L - m.d}" y="${A - 4}" text-anchor="end">${esc(giorno(punti[punti.length - 1].d))}</text>
-    </svg>`;
+    <div class="onda" data-onda tabindex="0" role="group" aria-label="Andamento dei tempi: ${punti.length} tempi dal ${esc(giorno(punti[0].d))} al ${esc(giorno(punti[punti.length - 1].d))}, personale ${esc(tempo(min))}. Usa le frecce per scorrere.">
+      <div class="onda-info" data-onda-info aria-live="polite"></div>
+      <svg viewBox="0 0 ${L} ${A}" aria-hidden="true">
+        <defs>
+          <linearGradient id="onda-sfumata" x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0" stop-color="currentColor" stop-opacity="0.32"/>
+            <stop offset="1" stop-color="currentColor" stop-opacity="0"/>
+          </linearGradient>
+        </defs>
+        <line class="asse" x1="${m.s}" x2="${L - m.d}" y1="${Y(min).toFixed(1)}" y2="${Y(min).toFixed(1)}" stroke-dasharray="3 4"/>
+        <text class="etichetta" x="${m.s - 6}" y="${(Y(min) + 4).toFixed(1)}" text-anchor="end">${esc(tempo(min))}</text>
+        <text class="etichetta" x="${m.s - 6}" y="${(Y(max) + 4).toFixed(1)}" text-anchor="end">${esc(tempo(max))}</text>
+        ${stagioni.map((i) => `<line class="stagione" x1="${((X(i - 1) + X(i)) / 2).toFixed(1)}" x2="${((X(i - 1) + X(i)) / 2).toFixed(1)}" y1="${m.a - 6}" y2="${A - m.b}"/><text class="etichetta etichetta-stagione" x="${((X(i - 1) + X(i)) / 2 + 3).toFixed(1)}" y="${m.a - 6}">${esc(nomeStagione(stagioneDi(punti[i].d)).slice(2))}</text>`).join('')}
+        <path class="onda-fondo" d="${fondo}"/>
+        <path class="onda-linea" d="${linea}"/>
+        <circle class="onda-pb" cx="${pts[iPb].x.toFixed(1)}" cy="${pts[iPb].y.toFixed(1)}" r="5"/>
+        <line class="onda-guida" data-onda-guida x1="0" x2="0" y1="${m.a - 4}" y2="${A - m.b}"/>
+        <circle class="onda-punto" data-onda-punto r="6"/>
+        <text class="etichetta" x="${m.s}" y="${A - 5}">${esc(giorno(punti[0].d))}</text>
+        <text class="etichetta" x="${L - m.d}" y="${A - 5}" text-anchor="end">${esc(giorno(punti[punti.length - 1].d))}</text>
+      </svg>
+    </div>`;
+}
+
+/** Il dito (o il mouse, o le frecce) sull'onda: si legge il tempo di quel punto; lasciando, si torna al personale. */
+function collegaOnda(el, punti) {
+  const box = el.querySelector('[data-onda]');
+  if (!box) return;
+  const svg = box.querySelector('svg');
+  const info = box.querySelector('[data-onda-info]');
+  const guida = box.querySelector('[data-onda-guida]');
+  const punto = box.querySelector('[data-onda-punto]');
+  const L = 340;
+  const ms = 46;
+  const md = 12;
+  const tempi = punti.map((p) => p.t);
+  const min = Math.min(...tempi);
+  const iPb = tempi.indexOf(min);
+  const xDi = (i) => ms + (i / (punti.length - 1)) * (L - ms - md);
+  // (le y si leggono dalla curva disegnata: stesso calcolo del grafico)
+  const yDi = (() => {
+    const A = 160;
+    const a = 16;
+    const b = 22;
+    const max = Math.max(...tempi);
+    const margine = Math.max((max - min) * 0.14, 150);
+    return (t) => a + ((t - (min - margine)) / ((max + margine) - (min - margine))) * (A - a - b);
+  })();
+  let attuale = iPb;
+  const mostra = (i) => {
+    attuale = i;
+    const p = punti[i];
+    const x = xDi(i);
+    guida.setAttribute('x1', x.toFixed(1));
+    guida.setAttribute('x2', x.toFixed(1));
+    punto.setAttribute('cx', x.toFixed(1));
+    punto.setAttribute('cy', yDi(p.t).toFixed(1));
+    const d = p.t - min;
+    info.innerHTML = `<b>${esc(tempo(p.t))}</b>${i === iPb ? '<span class="badge badge-pb">PB</span>' : `<em class="calo">${esc(differenza(d))}</em>`}<small>${esc([giorno(p.d), p.gn].filter(Boolean).join(' · '))}</small>`;
+    // Il riquadro segue il punto, senza uscire dal grafico.
+    const largo = box.clientWidth;
+    const pos = (x / L) * largo;
+    info.style.left = `${Math.max(0, Math.min(largo - info.offsetWidth, pos - info.offsetWidth / 2))}px`;
+    box.classList.toggle('sul-pb', i === iPb);
+  };
+  const vicino = (clientX) => {
+    const r = svg.getBoundingClientRect();
+    const x = ((clientX - r.left) / r.width) * L;
+    const i = Math.round(((x - ms) / (L - ms - md)) * (punti.length - 1));
+    return Math.max(0, Math.min(punti.length - 1, i));
+  };
+  svg.addEventListener('pointermove', (e) => mostra(vicino(e.clientX)));
+  svg.addEventListener('pointerdown', (e) => mostra(vicino(e.clientX)));
+  svg.addEventListener('pointerleave', () => mostra(iPb));
+  box.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      mostra(Math.max(0, Math.min(punti.length - 1, attuale + (e.key === 'ArrowLeft' ? -1 : 1))));
+    }
+  });
+  mostra(iPb);
+}
+
+/* ---------- pezzi in comune tra scheda, pagina del personale e pagina di un tempo ---------- */
+
+/** Un tempo dell'atleta ha un indirizzo suo (per la pagina della prestazione). */
+const idPrestazione = (x) => x.i ?? `${x.d}|${x.c}|${x.v}|${x.t ?? x.x ?? ''}`;
+const indirizzoPersonale = (k, c, v) => `#/atleta/${encodeURIComponent(k)}/gara/${encodeURIComponent(c)}?v=${v}`;
+const indirizzoPrestazione = (k, x) => `#/atleta/${encodeURIComponent(k)}/tempo?i=${encodeURIComponent(idPrestazione(x))}`;
+
+/** Il migliore di una lista di tempi (a parità, quello con i passaggi). */
+const miglioreDi = (voci) => voci.filter((x) => x.t).reduce((m, x) => (!m || x.t < m.t || (x.t === m.t && x.sp?.length && !m.sp?.length) ? x : m), null);
+
+/** Carica l'atleta per le pagine di dettaglio (personale, prestazione), con gli stessi messaggi della scheda. */
+async function caricaAtleta(k, qui) {
+  if (!giaInCache(`atleta:${k}`)) caricamento('Apro la scheda…');
+  let a;
+  try {
+    [a] = await Promise.all([leggiAtleta(k), preparaEtichette()]);
+  } catch (err) {
+    if (qui()) paginaErrore(err, { tab: 'atleti' });
+    return null;
+  }
+  if (!qui()) return null;
+  if (eNascosto(k)) {
+    disegna(`${barraTop({ indietro: true })}<main class="pagina"><h1 class="titolo-pagina">Scheda non disponibile</h1><p class="intro">Questa scheda è stata tolta su richiesta.</p></main>${tabBar('atleti')}`);
+    return null;
+  }
+  if (!a) {
+    disegna(`${barraTop({ indietro: true })}<main class="pagina"><h1 class="titolo-pagina">Scheda in arrivo</h1><p class="intro">Non abbiamo ancora i tempi di questo atleta. Intanto torna alla <a href="#/atleti">ricerca</a>.</p></main>${tabBar('atleti')}`);
+    return null;
+  }
+  return a;
+}
+
+/** Scheda di una prestazione (la stessa delle gare: parziali, punti, posizioni, indice annata) e come riempirla. */
+function strumentiScheda(a, k) {
+  const limitiDi = (x) => etichetteLimiti({
+    t: x.t, c: x.c, v: x.v, sx: a.sx, y: a.y, d: x.d, tp: x.tp, k,
+  });
+  const dettaglio = (x, { pb = false } = {}) => schedaRisultato({
+    r: {
+      t: x.t, sp: x.sp, b: pb ? 'PB' : x.b, dp: pb ? null : x.dp, pt: x.pt, x: x.x, n: a.n, pp: pb ? null : x.pp,
+    },
+    codice: x.c,
+    nomeBatt: [x.cat, `vasca ${x.v} m`].filter(Boolean).join(' · '),
+    rif: [`atleta ${k}`, nomeGara(x.c, { breve: true }), `vasca ${x.v}`, x.d, x.t ? tempo(x.t) : x.x, x.g ? `gara ${x.g}` : x.gn].filter(Boolean).join(' · '),
+    nota: x.tp ? `<p class="nota-tipo">${esc(fraseTipo(x.tp, x.og))}</p>` : '',
+    etichette: limitiDi(x),
+    extra: `<p class="nota" style="margin:8px 0 0">${esc([giorno(x.d), x.gn, x.f === 1 ? 'migliore della stagione dalle graduatorie' : ''].filter(Boolean).join(' · '))}</p>
+      ${x.ci ? `<a class="bottone bottone-secondario bottone-piccolo" style="margin-top:10px" href="#/gara/${encodeURIComponent(x.g)}?c=${encodeURIComponent(x.ci)}&e=${encodeURIComponent(x.c)}&a=${encodeURIComponent(k)}">Apri la gara</a>`
+    : /^n\d+$/.test(x.g ?? '') ? '<span data-apri-gara></span>' : ''}`,
+  });
+  const riempiDettaglio = (box, x) => {
+    const dati = {
+      t: x.t, c: x.c, v: x.v, sx: a.sx, st: stagioneDi(x.d), y: a.y,
+    };
+    riempiPosizioni(box, { ...dati, k });
+    riempiAnnata(box, dati);
+    // Gara da cui è preso il tempo: il collegamento c'è solo se quella gara la abbiamo anche noi.
+    const posto = box.querySelector('[data-apri-gara]');
+    if (!posto) return;
+    conCache(`gara:${x.g}`, (fresco) => api.leggiGara(x.g, fresco), { durata: 600_000 }).then((g) => {
+      if (!g || !posto.isConnected) return;
+      const e = x.tp && x.og ? x.og : x.c;
+      posto.outerHTML = `<a class="bottone bottone-secondario bottone-piccolo" style="margin-top:10px" href="#/gara/${encodeURIComponent(x.g)}?e=${encodeURIComponent(e)}&a=${encodeURIComponent(k)}">${x.tp === 'f' ? 'Apri la staffetta' : x.tp === 'p' ? 'Apri la gara intera' : 'Apri la gara'}</a>`;
+    }).catch(() => {});
+  };
+  return { limitiDi, dettaglio, riempiDettaglio };
+}
+
+/* ---------- pagina di un personale: il personale con tutti i dati, l'onda e tutte le gare su quella distanza ---------- */
+
+const ORDINI = {
+  recenti: { nome: 'Più recenti', fn: (x, y) => (y.d ?? '').localeCompare(x.d ?? '') },
+  vecchie: { nome: 'Meno recenti', fn: (x, y) => (x.d ?? '').localeCompare(y.d ?? '') },
+  veloci: { nome: 'Più veloci', fn: (x, y) => (x.t ?? Infinity) - (y.t ?? Infinity) || (y.d ?? '').localeCompare(x.d ?? '') },
+  lente: { nome: 'Più lente', fn: (x, y) => (y.t ?? -1) - (x.t ?? -1) || (y.d ?? '').localeCompare(x.d ?? '') },
+};
+
+export async function vistaPersonale(k, c, vScelta) {
+  const base = `atleta/${encodeURIComponent(k)}/gara/`;
+  const qui = () => percorso().startsWith(base) || percorso().startsWith(`atleta/${k}/gara/`);
+  const a = await caricaAtleta(k, qui);
+  if (!a) return;
+  const { limitiDi, dettaglio, riempiDettaglio } = strumentiScheda(a, k);
+  const risultati = (a.r ?? []).filter((x) => x.c === c);
+  const vasche = [...new Set(risultati.filter((x) => x.t).map((x) => Number(x.v)))].sort((x, y) => x - y);
+  const v = vasche.includes(vScelta) ? vScelta : (vasche.includes(25) ? 25 : vasche[0]);
+  const tempi = risultati.filter((x) => Number(x.v) === v);
+  const pb = miglioreDi(tempi);
+  const seguitoDaMe = eSeguito(k);
+  const notaStorico = a.storico && !a.storico.nessuno
+    ? `<p class="nota" style="margin:-4px 0 10px">Tutte le gare in vasca, aggiornate ogni settimana.</p>`
+    : a.storico?.nessuno ? ''
+      : seguitoDaMe ? '<p class="nota" style="margin:-4px 0 10px">Sto preparando lo storico di tutte le sue gare: tra pochi minuti lo trovi qui.</p>'
+        : '<p class="nota" style="margin:-4px 0 10px">Qui c\'è il migliore di ogni stagione e le gare che leggiamo: segui l\'atleta per vedere tutte le sue gare.</p>';
+  const disegnaPagina = (aggiornamento = false) => {
+    const ordine = ORDINI[memoria('ordine-gare-atleta')] ? memoria('ordine-gare-atleta') : 'recenti';
+    const elenco = [...tempi].sort(ORDINI[ordine].fn);
+    const puntiOnda = tempi.filter((x) => x.t).sort((x, y) => (x.d ?? '').localeCompare(y.d ?? ''));
+    disegna(`
+      ${barraTop({ indietro: true })}
+      <main class="pagina">
+        <p class="sopratitolo"><a href="#/atleta/${encodeURIComponent(k)}">${esc(a.n)}</a></p>
+        <h1 class="titolo-pagina">${esc(nomeGara(c))}</h1>
+        ${vasche.length > 1 ? `
+          <div class="segmenti" role="tablist" aria-label="Vasca" style="margin-top:12px">
+            ${vasche.map((x) => `<a class="segmento" role="tab" href="${indirizzoPersonale(k, c, x)}" aria-selected="${x === v}">Vasca ${x} m</a>`).join('')}
+          </div>` : `<p class="nota" style="margin-top:6px">Vasca ${v} m</p>`}
+        ${pb ? `
+          <h2 class="sezione-titolo" style="margin-top:18px">Personale</h2>
+          <div class="pb-dettaglio" data-pb>${dettaglio(pb, { pb: true })}</div>
+          <div class="scheda grafico">
+            <div class="grafico-testa"><b>Andamento</b><small>${puntiOnda.length} ${puntiOnda.length === 1 ? 'tempo' : 'tempi'}</small></div>
+            ${graficoOnda(puntiOnda)}
+          </div>` : '<div class="vuoto"><strong>Nessun tempo</strong>In questa vasca non ci sono ancora tempi.</div>'}
+        <section class="sezione">
+          <div class="sezione-testa">
+            <h2 class="sezione-titolo">Tutte le gare</h2>
+            <select class="scegli-ordine" data-ordine aria-label="Ordina le gare">
+              ${Object.entries(ORDINI).map(([x, o]) => `<option value="${x}" ${x === ordine ? 'selected' : ''}>${o.nome}</option>`).join('')}
+            </select>
+          </div>
+          ${notaStorico}
+          <ul class="storico gare-distanza">
+            ${elenco.map((x) => `
+              <li>
+                <a class="voce-storico" href="${indirizzoPrestazione(k, x)}">
+                  <span style="min-width:0">
+                    <span class="cosa" style="display:block">${esc(giorno(x.d))}</span>
+                    <span class="dove" style="display:block">${esc(x.gn ?? '')}${x.f === 1 ? ' · migliore della stagione' : ''}</span>
+                  </span>
+                  <span class="quanto">
+                    ${x.t ? `<b>${esc(tempo(x.t))}</b>` : `<b class="nota">${esc(x.x ?? '–')}</b>`}
+                    <span class="etichette" style="display:flex;gap:6px">
+                      ${x === pb ? '<span class="badge badge-pb">PB</span>' : ''}
+                      ${x.tp ? `<span class="badge badge-tipo">${esc(etichettaTipo(x.tp))}</span>` : ''}
+                      ${htmlEtichette(limitiDi(x))}
+                      ${x.t && pb && x !== pb ? `<span class="punti">${esc(differenza(x.t - pb.t))}</span>` : (x.pt ? `<span class="punti">${x.pt} pt</span>` : '')}
+                    </span>
+                  </span>
+                </a>
+              </li>`).join('')}
+          </ul>
+        </section>
+      </main>
+      ${tabBar('atleti')}`, (el) => {
+      const boxPb = el.querySelector('[data-pb]');
+      if (pb && boxPb) riempiDettaglio(boxPb, pb);
+      collegaOnda(el, puntiOnda);
+      el.querySelector('[data-ordine]').addEventListener('change', (e) => {
+        memoria('ordine-gare-atleta', e.currentTarget.value);
+        disegnaPagina(true);
+      });
+    }, { aggiornamento });
+  };
+  disegnaPagina();
+}
+
+/* ---------- pagina di una prestazione ---------- */
+
+export async function vistaPrestazione(k, id) {
+  const qui = () => percorso() === `atleta/${encodeURIComponent(k)}/tempo` || percorso() === `atleta/${k}/tempo`;
+  const a = await caricaAtleta(k, qui);
+  if (!a) return;
+  const x = (a.r ?? []).find((y) => idPrestazione(y) === id);
+  if (!x) {
+    disegna(`${barraTop({ indietro: true })}<main class="pagina"><h1 class="titolo-pagina">Tempo non trovato</h1><p class="intro">Questo tempo non c'è più nella scheda (per esempio se la fonte lo ha corretto). Torna alla <a href="#/atleta/${encodeURIComponent(k)}">scheda di ${esc(a.n)}</a>.</p></main>${tabBar('atleti')}`);
+    return;
+  }
+  const { dettaglio, riempiDettaglio } = strumentiScheda(a, k);
+  const stessa = (a.r ?? []).filter((y) => y.c === x.c && Number(y.v) === Number(x.v));
+  const pb = miglioreDi(stessa);
+  const ePb = pb && x.t === pb.t && x.d === pb.d;
+  disegna(`
+    ${barraTop({ indietro: true })}
+    <main class="pagina">
+      <p class="sopratitolo"><a href="#/atleta/${encodeURIComponent(k)}">${esc(a.n)}</a></p>
+      <h1 class="titolo-pagina">${esc(nomeGara(x.c))}</h1>
+      <p class="nota" style="margin-top:6px">${esc([giorno(x.d), x.gn, `vasca ${x.v} m`].filter(Boolean).join(' · '))}</p>
+      <div class="pb-dettaglio" data-tempo style="margin-top:14px">${dettaglio(x, { pb: ePb })}</div>
+      ${pb && !ePb && x.t ? `<p class="nota" style="margin-top:12px">Personale di oggi: <b>${esc(tempo(pb.t))}</b> (${esc(giorno(pb.d))}), ${esc(differenza(x.t - pb.t))} da questo tempo.</p>` : ''}
+      <p class="riga-link" style="margin-top:16px"><a href="${indirizzoPersonale(k, x.c, Number(x.v))}">Tutte le gare dei ${esc(nomeGara(x.c, { breve: true }))} in vasca ${esc(String(x.v))} m</a></p>
+    </main>
+    ${tabBar('atleti')}`, (el) => riempiDettaglio(el.querySelector('[data-tempo]'), x));
 }
 
 export async function vistaAtleta(k) {
@@ -418,111 +719,21 @@ export async function vistaAtleta(k) {
   const vasche = [...new Set([...best.values()].map((v) => v.v))].sort();
   let limiti = null;
   let ultimaScelta = {};
-  // Gruppi di "Tutte le gare" aperti (restano aperti quando la pagina si ridisegna).
-  const aperti = new Set();
   const st = stagioneCorrente();
   // Indice Cloro della stagione in corso (se non ha ancora tempi, quello della scorsa), per tutti, Esordienti compresi.
   const [rif] = await Promise.all([rifIndice, etichettePronte]);
   const indice = indiceAtleta(risultati, a, rif);
   if (!qui()) return;
-  // Etichette dei tempi limite di un tempo dell'atleta (es. "Italiani").
-  const limitiDi = (x) => etichetteLimiti({
-    t: x.t, c: x.c, v: x.v, sx: a.sx, y: a.y, d: x.d, tp: x.tp, k,
-  });
+  const { limitiDi } = strumentiScheda(a, k);
   const esordiente = indice && esordienteIndice(a, indice.st);
+  // Quante gare per ogni personale (gara e vasca), da scrivere sotto il tempo.
+  const quante = new Map();
+  for (const x of risultati) if (x.t) quante.set(`${x.c}|${x.v}`, (quante.get(`${x.c}|${x.v}`) ?? 0) + 1);
 
-  /* Scheda di una prestazione: la stessa delle gare (parziali, punti, posizioni, indice annata). */
-  const dettaglio = (x, { pb = false } = {}) => schedaRisultato({
-    r: {
-      t: x.t, sp: x.sp, b: pb ? 'PB' : x.b, dp: pb ? null : x.dp, pt: x.pt, x: x.x, n: a.n,
-    },
-    codice: x.c,
-    nomeBatt: [x.cat, `vasca ${x.v} m`].filter(Boolean).join(' · '),
-    rif: [`atleta ${k}`, nomeGara(x.c, { breve: true }), `vasca ${x.v}`, x.d, x.t ? tempo(x.t) : x.x, x.g ? `gara ${x.g}` : x.gn].filter(Boolean).join(' · '),
-    nota: x.tp ? `<p class="nota-tipo">${esc(fraseTipo(x.tp, x.og))}</p>` : '',
-    etichette: limitiDi(x),
-    extra: `<p class="nota" style="margin:8px 0 0">${esc([giorno(x.d), x.gn, x.f === 1 ? 'migliore della stagione dalle graduatorie' : ''].filter(Boolean).join(' · '))}</p>
-      ${x.ci ? `<a class="bottone bottone-secondario bottone-piccolo" style="margin-top:10px" href="#/gara/${encodeURIComponent(x.g)}?c=${encodeURIComponent(x.ci)}&e=${encodeURIComponent(x.c)}&a=${encodeURIComponent(k)}">Apri la gara</a>`
-    : /^n\d+$/.test(x.g ?? '') ? '<span data-apri-gara></span>' : ''}`,
-  });
-  const riempiDettaglio = (box, x) => {
-    const dati = {
-      t: x.t, c: x.c, v: x.v, sx: a.sx, st: stagioneDi(x.d), y: a.y,
-    };
-    riempiPosizioni(box, { ...dati, k });
-    riempiAnnata(box, dati);
-    // Gara da cui è preso il tempo: il collegamento c'è solo se quella gara la abbiamo anche noi.
-    const posto = box.querySelector('[data-apri-gara]');
-    if (!posto) return;
-    conCache(`gara:${x.g}`, (fresco) => api.leggiGara(x.g, fresco), { durata: 600_000 }).then((g) => {
-      if (!g || !posto.isConnected) return;
-      const e = x.tp && x.og ? x.og : x.c;
-      posto.outerHTML = `<a class="bottone bottone-secondario bottone-piccolo" style="margin-top:10px" href="#/gara/${encodeURIComponent(x.g)}?e=${encodeURIComponent(e)}&a=${encodeURIComponent(k)}">${x.tp === 'f' ? 'Apri la staffetta' : x.tp === 'p' ? 'Apri la gara intera' : 'Apri la gara'}</a>`;
-    }).catch(() => {});
-  };
-
-  /* "Tutte le gare": una riga per gara e vasca; si apre con le prestazioni dalla più recente. */
-  const gruppi = new Map();
-  risultati.forEach((x, i) => {
-    const chiave = `${x.c}|${x.v}`;
-    if (!gruppi.has(chiave)) gruppi.set(chiave, []);
-    gruppi.get(chiave).push(i);
-  });
-  const ordineGruppi = [...gruppi.keys()].sort((x, y) => {
-    const [cx, vx] = x.split('|');
-    const [cy, vy] = y.split('|');
-    return Number(vx) - Number(vy) || ordineGara(cx) - ordineGara(cy);
-  });
-  const vascheGruppi = [...new Set(ordineGruppi.map((x) => x.split('|')[1]))];
-  const voceGara = (i) => {
-    const x = risultati[i];
-    return `
-      <li>
-        <button type="button" class="voce-storico" data-voce="${i}" aria-expanded="false">
-          <span style="min-width:0">
-            <span class="cosa" style="display:block">${esc(giorno(x.d))}</span>
-            <span class="dove" style="display:block">${esc(x.gn ?? '')}${x.f === 1 ? ' · migliore della stagione' : ''}</span>
-          </span>
-          <span class="quanto">
-            ${x.t ? `<b>${esc(tempo(x.t))}</b>` : `<b class="nota">${esc(x.x ?? '–')}</b>`}
-            <span class="etichette" style="display:flex;gap:6px">
-              ${x.tp ? `<span class="badge badge-tipo">${esc(etichettaTipo(x.tp))}</span>` : ''}
-              ${x.b ? `<span class="badge ${x.b === 'PB' ? 'badge-pb' : 'badge-sb'}">${x.b}</span>` : ''}
-              ${htmlEtichette(limitiDi(x))}
-              ${x.b === 'PB' && x.dp ? `<span class="punti">${esc(differenza(x.dp))}</span>` : (x.pt ? `<span class="punti">${x.pt} pt</span>` : '')}
-            </span>
-          </span>
-        </button>
-      </li>`;
-  };
-  const elencoGruppo = (chiave) => `<ul class="storico">${gruppi.get(chiave).map(voceGara).join('')}</ul>`;
-  const testaGruppo = (chiave) => {
-    const [c] = chiave.split('|');
-    const voci = gruppi.get(chiave).map((i) => risultati[i]);
-    const conTempo = voci.filter((x) => x.t);
-    const migliore = conTempo.length ? conTempo.reduce((m, x) => (x.t < m.t ? x : m)) : null;
-    const aperto = aperti.has(chiave);
-    return `
-      <li class="${aperto ? 'aperta' : ''}" data-gruppo-box="${esc(chiave)}">
-        <button type="button" class="riga-gara" data-gruppo="${esc(chiave)}" aria-expanded="${aperto}">
-          <span class="gara-nome">${esc(nomeGara(c, { breve: true }))}</span>
-          <span class="chi"><b>${voci.length} ${voci.length === 1 ? 'gara' : 'gare'}</b><small>ultima ${esc(giorno(voci[0].d))}</small></span>
-          <span class="quanto">${migliore ? `<b>${esc(tempo(migliore.t))}</b><small>migliore</small>` : '<b class="nota">–</b>'}</span>
-        </button>
-        ${aperto ? elencoGruppo(chiave) : ''}
-      </li>`;
-  };
-
-  const disegnaScheda = ({ vasca, gara, aggiornamento = false } = {}) => {
-    ultimaScelta = { vasca, gara };
-    const v = vasca ?? (vasche.includes(25) ? 25 : vasche[0]);
+  const disegnaScheda = ({ vasca, aggiornamento = false } = {}) => {
+    ultimaScelta = { vasca };
+    const v = vasca ?? (memoria(`vasca-${k}`) && vasche.includes(memoria(`vasca-${k}`)) ? memoria(`vasca-${k}`) : (vasche.includes(25) ? 25 : vasche[0]));
     const pb = [...best.values()].filter((x) => x.v === v).sort((x, y) => ordineGara(x.c) - ordineGara(y.c));
-    // Gara del grafico: quella scelta, altrimenti la più nuotata.
-    const conteggi = new Map();
-    for (const x of risultati) if (x.t && x.v === v) conteggi.set(x.c, (conteggi.get(x.c) ?? 0) + 1);
-    const g = gara && conteggi.has(gara) ? gara : [...conteggi].sort((x, y) => y[1] - x[1])[0]?.[0];
-    const puntiGrafico = risultati.filter((x) => x.t && x.v === v && x.c === g).sort((x, y) => x.d.localeCompare(y.d));
-    const pbScelto = pb.find((x) => x.c === g);
     const seguito = eSeguito(k);
     const gare = new Set(risultati.map((x) => x.g)).size;
     const maxPunti = Math.max(0, ...risultati.map((x) => x.pt ?? 0));
@@ -555,73 +766,29 @@ export async function vistaAtleta(k) {
               </div>` : `<p class="nota" style="margin-bottom:10px">Vasca ${v} m</p>`}
             <div class="personali">
               ${pb.map((x) => `
-                <button class="personale" data-gara="${esc(x.c)}" aria-pressed="${x.c === g}">
+                <a class="personale" href="${indirizzoPersonale(k, x.c, v)}">
                   <small>${esc(nomeGara(x.c, { breve: true }))}</small>
                   <b>${esc(tempo(x.t))}</b>
                   <span>${esc(giorno(x.d))}${x.pt ? ` · ${x.pt} pt` : ''}</span>
+                  <span class="personale-quante">${quante.get(`${x.c}|${x.v}`) ?? 1} ${(quante.get(`${x.c}|${x.v}`) ?? 1) === 1 ? 'gara' : 'gare'} ›</span>
                   ${x.tp ? `<span class="badge badge-tipo">${esc(etichettaTipo(x.tp))}</span>` : ''}
                   ${limitiDi(x).length ? `<span class="etichette-personale">${htmlEtichette(limitiDi(x))}</span>` : ''}
-                </button>`).join('')}
+                </a>`).join('')}
             </div>
-            ${g ? `
-              <div class="scheda grafico">
-                <div class="grafico-testa"><b>${esc(nomeGara(g))}</b><small>${puntiGrafico.length} ${puntiGrafico.length === 1 ? 'tempo' : 'tempi'}</small></div>
-                ${grafico(puntiGrafico)}
-              </div>
-              ${pbScelto ? `<div class="pb-dettaglio" data-pb>${dettaglio(pbScelto, { pb: true })}</div>` : ''}` : ''}
-          </section>` : ''}
-
-        <section class="sezione">
-          <div class="sezione-testa"><h2 class="sezione-titolo">Tutte le gare</h2>${risultati.length ? `<span class="nota">${risultati.length} ${risultati.length === 1 ? 'tempo' : 'tempi'}</span>` : ''}</div>
-          ${notaStorico}
-          ${risultati.length ? vascheGruppi.map((vg) => `
-            ${vascheGruppi.length > 1 ? `<h3 class="sottotitolo-vasca">Vasca ${esc(vg)} m</h3>` : ''}
-            <ul class="elenco classifica-squadra gruppi-gare">
-              ${ordineGruppi.filter((x) => x.endsWith(`|${vg}`)).map(testaGruppo).join('')}
-            </ul>`).join('') : '<div class="vuoto"><strong>Ancora nessun tempo</strong>Appena nuota una gara la trovi qui.</div>'}
-        </section>
+            <p class="nota" style="margin-top:10px">Tocca un personale per vedere tutti i suoi dati, l'andamento e tutte le gare su quella distanza.</p>
+          </section>` : '<div class="vuoto"><strong>Ancora nessun tempo</strong>Appena nuota una gara la trovi qui.</div>'}
+        ${notaStorico}
         <p class="nota" style="margin-top:20px">Ci sono i tempi delle gare che leggiamo, il migliore di ogni stagione per gara e vasca e, per gli atleti seguiti, tutte le gare (prima del 2018/19 anche tempi presi a mano).</p>
         <p class="riga-link" style="margin-top:12px"><a href="#/consigli?tipo=errore&rif=${encodeURIComponent(`atleta ${k} · ${a.n}`)}">Segnala un errore in questa scheda</a></p>
         <p class="riga-link"><a href="#/richiesta/${encodeURIComponent(k)}">Sei questo atleta o un suo genitore?</a></p>
       </main>
       ${tabBar('atleti')}`, (el) => {
       el.querySelector('[data-segui]').addEventListener('click', (e) => seguiAtleta(k, a.n, e.currentTarget));
-      el.querySelectorAll('[data-vasca]').forEach((b) => b.addEventListener('click', () => disegnaScheda({ vasca: Number(b.dataset.vasca), aggiornamento: true })));
-      el.querySelectorAll('[data-gara]').forEach((b) => b.addEventListener('click', () => disegnaScheda({ vasca: v, gara: b.dataset.gara, aggiornamento: true })));
+      el.querySelectorAll('[data-vasca]').forEach((b) => b.addEventListener('click', () => {
+        memoria(`vasca-${k}`, Number(b.dataset.vasca));
+        disegnaScheda({ vasca: Number(b.dataset.vasca), aggiornamento: true });
+      }));
       collegaObiettivi(el);
-      // Personale della gara scelta: la sua scheda completa sotto il grafico.
-      const boxPb = el.querySelector('[data-pb]');
-      if (pbScelto && boxPb) riempiDettaglio(boxPb, pbScelto);
-      // Ogni prestazione si apre (una alla volta) con parziali, punti e posizione in classifica.
-      const collegaVoci = (contenitore) => contenitore.querySelectorAll('[data-voce]').forEach((b) => b.addEventListener('click', () => {
-        const prima = el.querySelector('.voce-storico[aria-expanded="true"]');
-        if (prima) {
-          prima.setAttribute('aria-expanded', 'false');
-          prima.parentElement.querySelector('.dettaglio')?.remove();
-          if (prima === b) return;
-        }
-        const x = risultati[Number(b.dataset.voce)];
-        b.setAttribute('aria-expanded', 'true');
-        b.insertAdjacentHTML('afterend', dettaglio(x));
-        riempiDettaglio(b.nextElementSibling, x);
-      }));
-      el.querySelectorAll('[data-gruppo]').forEach((b) => b.addEventListener('click', () => {
-        const chiave = b.dataset.gruppo;
-        const box = b.parentElement;
-        if (aperti.has(chiave)) {
-          aperti.delete(chiave);
-          box.classList.remove('aperta');
-          b.setAttribute('aria-expanded', 'false');
-          box.querySelector('.storico')?.remove();
-          return;
-        }
-        aperti.add(chiave);
-        box.classList.add('aperta');
-        b.setAttribute('aria-expanded', 'true');
-        b.insertAdjacentHTML('afterend', elencoGruppo(chiave));
-        collegaVoci(box);
-      }));
-      el.querySelectorAll('[data-gruppo-box].aperta').forEach(collegaVoci);
     }, { aggiornamento });
   };
   /* Tempi limite seguiti: per ogni gara nuotata quest'anno, preso / quasi / quanto manca. */
