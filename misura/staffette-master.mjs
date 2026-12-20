@@ -12,7 +12,7 @@ const account = leggiAccountServizio(process.env.FIREBASE_SERVICE_ACCOUNT);
 const chiama = creaClientGoogle(creaGestoreToken(account));
 const rtdb = creaRtdb(chiama, await trovaUrlRtdb(chiama, account.project_id));
 const db = creaFirestore(chiama, account.project_id);
-const chiavi = Object.keys((await rtdb.chiavi('sqr')) ?? {});
+const chiavi = [...(await rtdb.chiavi('sqr'))];
 const scelte = chiavi.filter((k) => /vites|vita/i.test(k)).slice(0, 6);
 const campione = chiavi.filter((_, i) => i % Math.max(1, Math.floor(chiavi.length / 60)) === 0).slice(0, 60);
 const etichette = {};
