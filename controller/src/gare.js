@@ -892,8 +892,10 @@ export async function aggiornaGare({
     // Staffette: vanno nelle pagine delle squadre (e, se la sede era già stata letta, nelle notifiche di chi le segue).
     for (const { riga: r } of righeNuove) {
       if (r.gara.staffetta && r.ms && r.societa) {
+        // (staffetta di una gara master: la categoria lo dice, così nella pagina della squadra si vede)
+        const catStaffetta = /master/i.test(g.nome ?? '') && !/master/i.test(nomeCat(r.categoria)) ? `Master ${nomeCat(r.categoria)}`.trim() : nomeCat(r.categoria);
         staffette.push({
-          squadra: r.societa, voce: [r.gara.codice, r.sesso, g.vasca, r.ms, r.data ?? g.dal, g.id, nomeCat(r.categoria)].join('|'),
+          squadra: r.societa, voce: [r.gara.codice, r.sesso, g.vasca, r.ms, r.data ?? g.dal, g.id, catStaffetta].join('|'),
         });
         if (prima) staffetteNuove.push({ squadra: r.societa, nome: r.gara.breve ?? r.gara.codice, t: r.ms });
       }
