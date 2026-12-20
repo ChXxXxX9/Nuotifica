@@ -1,0 +1,52 @@
+name: Indagine staffette (una tantum)
+on:
+  push:
+    branches: [indagine-staffette]
+    paths: ['misura/staffette-master.mjs', '.github/workflows/indagine-staffette.yml']
+permissions:
+  contents: write
+concurrency:
+  group: indagine
+  cancel-in-progress: false
+jobs:
+  indagine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Indagine
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: node misura/staffette-master.mjs "$RUNNER_TEMP/esiti"
+      - name: Esiti (solo cifrati)
+        if: always()
+        run: |
+          cat > "$RUNNER_TEMP/pub.pem" <<'CHIAVE'
+          -----BEGIN PUBLIC KEY-----
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAnBH99zS+WU5/7KrA5Kuv
+          6TJRG08JmGfMMQIguBEV/A6dz3n/18jbKcjQ0uHg7Mx1QJiKLRKMGh3b8MgLmjt8
+          5dIrQE37+eMkk+2JNcrzbuZxFKONCW6YhwobUhRGaX+TJUUSW2qK+YqHd/25daFj
+          /HcGORTHrL15/E3oylIetzOHAOubh6SFwun0oJdAmszNsnuOxOtLg8ABh6dqUD7j
+          b4bjGQMDjpJg/vcxdehEJXJYBVykOu4UIbYCcZG1QKNXeVRNvwfufFrmQwhpa9IF
+          AMoTEEnFhmqfIu6NsPjvSMHDF2oMF5kO6ZUqhsbuXUB5Xc/cn8SsIhfmC5J2ZEj+
+          2t99xmVBioqRoXUDv8SpAGJg8a/sLXFbkXCyI/gGS0CIb+9Gm4cVK0d7IS30Br8q
+          1aY6tYcz90VIM2/F6Yr2VI5grZyy6n6YP+mL7Rq1kAOFalbGZBjK1JRJumKMJ0md
+          OoLj4pDb+Fy77quDlH4qSW9HPqSaHMZJENDkt9quvLDpAgMBAAE=
+          -----END PUBLIC KEY-----
+          CHIAVE
+          cd "$RUNNER_TEMP"
+          mkdir -p esiti
+          tar czf esiti.tgz esiti
+          openssl rand -out k.bin 32
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in esiti.tgz -out esiti.tgz.enc -pass file:k.bin
+          openssl pkeyutl -encrypt -pubin -inkey pub.pem -pkeyopt rsa_padding_mode:oaep -in k.bin -out k.bin.enc
+          mkdir cifrati && mv esiti.tgz.enc k.bin.enc cifrati/
+          cd cifrati
+          git init -q -b indagine-esiti-staffette
+          git config user.name "cloro-bot"
+          git config user.email "cloro-bot@users.noreply.github.com"
+          git add . && git commit -qm "Esiti cifrati"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:indagine-esiti-staffette
