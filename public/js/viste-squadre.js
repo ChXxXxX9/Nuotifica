@@ -129,6 +129,9 @@ export async function vistaSquadre(q = '') {
 
 // Le sezioni della squadra (menu come quello della Coppa Brema): ognuna con i suoi filtri.
 const SEZIONI = [['migliori', 'Migliori per gara'], ['classifica', 'Classifica atleti'], ['atleti', 'Atleti attivi'], ['gare', 'Ultime gare'], ['staffette', 'Staffette svolte']];
+const ICONE_SEZIONI = {
+  migliori: 'coppa', classifica: 'barre', atleti: 'persone', gare: 'cronometro', staffette: 'onde',
+};
 let ultimaVista = 0;
 
 export async function vistaSquadra(id) {
@@ -295,18 +298,16 @@ export async function vistaSquadra(id) {
         <button class="bottone bottone-piccolo ${seguita() ? 'bottone-secondario' : ''}" data-segui-sq aria-pressed="${seguita()}">${seguita() ? 'Seguita ✓' : 'Segui la squadra'}</button>
       </div>
     </section>
-    <nav class="brema-menu menu-squadra" aria-label="Sezioni della squadra">
-      ${SEZIONI.map(([s, nome], i) => `
-        <a class="brema-voce" href="#/squadra/${encodeURIComponent(id)}?s=${s}" style="--i:${i}">
-          <b>${esc(nome)}</b><small>${esc({
-    migliori: 'I tempi migliori di sempre e di ogni stagione, gara per gara',
+    <div class="griglia-sezioni menu-squadra" role="navigation" aria-label="Sezioni della squadra">
+      ${SEZIONI.map(([s, nome]) => `
+        <a class="tessera-sezione" href="#/squadra/${encodeURIComponent(id)}?s=${s}">${ICONE[ICONE_SEZIONI[s]]}<b>${esc(nome)}</b><small>${esc({
+    migliori: 'Di sempre e di ogni stagione',
     classifica: 'Indice Cloro nella squadra',
-    atleti: `${attivi.length} ${attivi.length === 1 ? 'attivo' : 'attivi'}${exAtleti.length ? ` · ${exAtleti.length} ex atleti` : ''}`,
-    gare: 'Le gare dei suoi atleti, una per una',
-    staffette: staffette.length ? `${staffette.length} ${staffette.length === 1 ? 'staffetta' : 'staffette'} dalle gare che leggiamo` : 'Dalle gare che leggiamo',
-  }[s])}</small>
-        </a>`).join('')}
-    </nav>`;
+    atleti: `${attivi.length} ${attivi.length === 1 ? 'attivo' : 'attivi'}${exAtleti.length ? ` · ${exAtleti.length} ex` : ''}`,
+    gare: 'Cosa hanno nuotato, gara per gara',
+    staffette: staffette.length ? `${staffette.length} dalle gare che leggiamo` : 'Dalle gare che leggiamo',
+  }[s])}</small></a>`).join('')}
+    </div>`;
 
   /* ----- migliori per gara ----- */
   const paginaMigliori = () => {
