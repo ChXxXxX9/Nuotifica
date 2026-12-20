@@ -155,6 +155,8 @@ export async function vistaSquadra(id) {
   const perChiave = new Map(membri.map((x) => [x.k, x]));
   const stagioni = [...(sq.st ?? [])].sort().reverse();
   const ultima = stagioni[0] ?? '';
+  // Staffette dei master (categoria "Master", "M80-99", "M120-159"…): per ora nella stessa sezione, con la scritta.
+  const eMaster = (cat) => /master|^m\s?\d{2,3}(\s?-\s?\d{2,3})?\b/i.test(String(cat ?? '').trim());
   const staffette = (sq.sf ?? []).map((riga) => {
     const [c, sx, v, t, d, g, cat] = riga.split('|');
     return {
@@ -333,9 +335,9 @@ export async function vistaSquadra(id) {
         <section class="sezione">
           <div class="sezione-testa"><h2 class="sezione-titolo">Staffette</h2></div>
           ${miglioriStaff.size ? `<ul class="elenco classifica-squadra">${[...miglioriStaff.values()].sort((a, b) => ordineGara(a.c) - ordineGara(b.c) || a.cat.localeCompare(b.cat)).map((x) => `
-            <li><a class="riga-gara" href="#/gara/${encodeURIComponent(x.g)}?e=${encodeURIComponent(x.c)}">
+            <li><a class="riga-gara" href="#/gara/${encodeURIComponent(x.g)}?${new URLSearchParams({ e: x.c, rt: String(x.t), rs: sq.n ?? id, ...(x.sx ? { sx: x.sx } : {}) })}">
               <span class="gara-nome">${esc(nomeGara(x.c, { breve: true }))}</span>
-              <span class="chi"><b>${esc(x.cat || 'Staffetta')}</b><small>${esc(giorno(x.d))}</small></span>
+              <span class="chi"><b>${esc(x.cat || 'Staffetta')}${eMaster(x.cat) ? ' <span class="badge badge-master">Master</span>' : ''}</b><small>${esc(giorno(x.d))}</small></span>
               <span class="quanto"><b>${esc(tempo(x.t))}</b></span>
             </a></li>`).join('')}</ul>` : '<p class="nota">Le staffette compaiono qui dalle gare che leggiamo, in tutta Italia (le graduatorie federali non hanno le staffette, quindi quelle vecchie non ci sono).</p>'}
         </section>

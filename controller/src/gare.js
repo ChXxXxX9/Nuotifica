@@ -480,10 +480,22 @@ export function messaggioTempo(atleta, voce, gara, sito) {
   if (voce.pt) pezzi.push(`${voce.pt} punti`);
   if (!voce.limite && voce.quasi) pezzi.push(`a ${formatta(voce.manca)} dal limite ${voce.quasi}`);
   pezzi.push(gara.nome);
+  // Dove porta la notifica: un personale o un limite nella pagina di quel personale (scheda dell'atleta, quella
+  // gara); un tempo nella gara, sulla sua categoria e sulla sua gara, con il suo risultato già aperto.
+  const k = encodeURIComponent(voce.k);
+  const codice = encodeURIComponent(voce.gara?.codice ?? '');
+  let url = `${sito}/#/atleta/${k}`;
+  if ((pb || voce.limite) && voce.gara?.codice && voce.vasca) url = `${sito}/#/atleta/${k}/gara/${codice}?v=${voce.vasca}`;
+  else if (voce.garaId && voce.gara?.codice) {
+    const q = new URLSearchParams({ c: voce.cat ?? '', e: voce.gara.codice, a: voce.k });
+    if (!voce.cat) q.delete('c');
+    if (voce.sede) q.set('z', voce.sede);
+    url = `${sito}/#/gara/${encodeURIComponent(voce.garaId)}?${q}`;
+  }
   return {
     titolo,
     corpo: pezzi.join(' · ').slice(0, 180),
-    url: `${sito}/#/atleta/${encodeURIComponent(voce.k)}`,
+    url,
     tag: `tempo-${voce.k}-${voce.gara.codice}`,
   };
 }
@@ -894,6 +906,8 @@ export async function aggiornaGare({
         if (!uscita.k || !uscita.t || r.gara.staffetta) continue;
         nuoviTempi.push({
           ...uscita, gara: r.gara, garaId: g.id, garaNome: g.nome, sesso: r.sesso, vasca: g.vasca, data: r.data ?? g.dal, sbPrima,
+          // (per aprire la gara dalla notifica: categoria e concentramento dell'atleta)
+          cat: slug(r.categoria) || 'categoria', sede: g.sedi?.length > 1 ? (s.piscina || '') : '',
         });
       }
     }

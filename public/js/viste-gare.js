@@ -805,6 +805,30 @@ export async function vistaGara(id) {
   const documentiDi = (cat) => cat.docs.map((d) => giaInCache(`cat:${id}:${d}`));
   let righe = [];
   let aperta = null;
+  // Arrivati da una notifica (a: l'atleta) o dalle staffette di una squadra (rt: il tempo, rs: la squadra):
+  // si apre subito quel risultato, una volta sola.
+  const cercato = (() => {
+    const q = parametriHash();
+    return { a: q.get('a'), rt: Number(q.get('rt')) || null, rs: q.get('rs') };
+  })();
+  let cercatoFatto = !cercato.a && !cercato.rt;
+  const pulito = (x) => String(x ?? '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+  const eCercato = (r) => (cercato.a ? r?.k === cercato.a
+    : Boolean(cercato.rt) && r?.t === cercato.rt
+      && (!cercato.rs || [r.s, r.n].some((x) => pulito(x) && (pulito(x).includes(pulito(cercato.rs)) || pulito(cercato.rs).includes(pulito(x))))));
+  const apriCercato = () => {
+    if (cercatoFatto) return;
+    cercatoFatto = true;
+    const i = righe.findIndex((x) => eCercato(x.r));
+    const b = i >= 0 ? radice.querySelector(`.risultato > button[data-i="${i}"]`) : null;
+    if (b) {
+      b.click();
+      b.scrollIntoView({ block: 'center' });
+    }
+    const q = parametriHash();
+    ['a', 'rt', 'rs', 'sx'].forEach((x) => q.delete(x));
+    history.replaceState(null, '', `#/gara/${encodeURIComponent(id)}?${q}`);
+  };
 
   const pagina = ({
     cat, eventi, evento, vista, caricando, annate, sede = '', tutti = false,
@@ -1132,6 +1156,7 @@ export async function vistaGara(id) {
     disegna(pagina({
       cat, eventi, evento, vista, annate, sede, tutti,
     }), collega, { aggiornamento: true, classeBody: tribuna ? 'tribuna' : '' });
+    apriCercato();
   };
 
   /**
@@ -1172,6 +1197,26 @@ export async function vistaGara(id) {
       }
     }
   };
+
+  // Staffetta di una squadra senza la categoria: si cerca in quale categoria (e concentramento) c'è.
+  if (cercato.rt && !parametriHash().get('c')) {
+    const q0 = parametriHash();
+    const e = q0.get('e');
+    const sx = q0.get('sx');
+    const possibili = categorie.filter((c) => (!e || !c.gare || c.gare.includes(e)) && (!sx || !c.sx || c.sx === sx || c.sx === 'X'));
+    for (const c of possibili.slice(0, 12)) {
+      // eslint-disable-next-line no-await-in-loop
+      const docs = await Promise.all(c.docs.map((d) => leggiCategoriaCache(id, d, durata).catch(() => null)));
+      const doc = docs.find((x) => x?.eventi?.some((ev) => (!e || ev.c === e) && ev.b?.some((b) => b.r?.some(eCercato))));
+      if (!doc) continue;
+      const q = parametriHash();
+      q.set('c', c.id);
+      if (sediGara.length && doc.sede) q.set('z', doc.sede);
+      history.replaceState(null, '', `#/gara/${encodeURIComponent(id)}?${q}`);
+      break;
+    }
+    if (!qui()) return;
+  }
 
   await mostraCategoria();
 

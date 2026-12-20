@@ -603,3 +603,21 @@ test('Toscana: gara UNICA con la classifica per categoria (le posizioni riparton
   assert.equal(p.righe[0].parziali.at(-1).ms, 240_010);
   assert.equal(p.righe[1].parziali.length, 0);
 });
+
+test('Notifiche: un tempo porta alla gara (categoria, gara, atleta aperto); un personale alla pagina del personale', async () => {
+  const { messaggioTempo } = await import('../src/gare.js');
+  const base = {
+    k: 'rossi-mario-2010', t: 62_340, gara: { codice: '100SL', breve: '100 SL' }, garaId: 'n900', vasca: 25, cat: 'ragazzi-maschi',
+  };
+  const tempo = messaggioTempo({ n: 'Mario Rossi' }, base, { nome: 'Christmas Cup' }, 'https://x.app');
+  assert.equal(tempo.url, 'https://x.app/#/gara/n900?c=ragazzi-maschi&e=100SL&a=rossi-mario-2010');
+  const conc = messaggioTempo({ n: 'Mario Rossi' }, { ...base, sede: 'Piscina Prova' }, { nome: 'X' }, 'https://x.app');
+  assert.equal(conc.url, 'https://x.app/#/gara/n900?c=ragazzi-maschi&e=100SL&a=rossi-mario-2010&z=Piscina+Prova');
+  const pb = messaggioTempo({ n: 'Mario Rossi' }, { ...base, b: 'PB', dp: -450 }, { nome: 'X' }, 'https://x.app');
+  assert.equal(pb.url, 'https://x.app/#/atleta/rossi-mario-2010/gara/100SL?v=25');
+  const limite = messaggioTempo({ n: 'Mario Rossi' }, { ...base, limite: 'Regionali' }, { nome: 'X' }, 'https://x.app');
+  assert.equal(limite.url, 'https://x.app/#/atleta/rossi-mario-2010/gara/100SL?v=25');
+  // Senza gara (vecchi avvisi): la scheda dell'atleta.
+  const vecchio = messaggioTempo({ n: 'Mario Rossi' }, { k: 'rossi-mario-2010', t: 62_340, gara: { codice: '100SL', breve: '100 SL' } }, { nome: 'X' }, 'https://x.app');
+  assert.equal(vecchio.url, 'https://x.app/#/atleta/rossi-mario-2010');
+});

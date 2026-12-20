@@ -427,8 +427,11 @@ function graficoOnda(punti) {
     </div>`;
 }
 
-/** Il dito (o il mouse, o le frecce) sull'onda: si legge il tempo di quel punto; lasciando, si torna al personale. */
-function collegaOnda(el, punti) {
+/**
+ * Il dito (o il mouse, o le frecce) sull'onda: si legge il tempo di quel punto, e il punto resta lì anche
+ * lasciando il dito (di base è il personale). `scelto` è il punto da cui partire, `quandoCambia` lo ricorda.
+ */
+function collegaOnda(el, punti, { scelto = null, quandoCambia = null } = {}) {
   const box = el.querySelector('[data-onda]');
   if (!box) return;
   const svg = box.querySelector('svg');
@@ -454,6 +457,7 @@ function collegaOnda(el, punti) {
   let attuale = iPb;
   const mostra = (i) => {
     attuale = i;
+    quandoCambia?.(i);
     const p = punti[i];
     const x = xDi(i);
     guida.setAttribute('x1', x.toFixed(1));
@@ -474,16 +478,23 @@ function collegaOnda(el, punti) {
     const i = Math.round(((x - ms) / (L - ms - md)) * (punti.length - 1));
     return Math.max(0, Math.min(punti.length - 1, i));
   };
-  svg.addEventListener('pointermove', (e) => mostra(vicino(e.clientX)));
-  svg.addEventListener('pointerdown', (e) => mostra(vicino(e.clientX)));
-  svg.addEventListener('pointerleave', () => mostra(iPb));
+  // Con il dito: il punto segue il dito mentre è appoggiato. Con il mouse: segue il mouse. Lasciando, resta lì.
+  let premuto = false;
+  svg.addEventListener('pointerdown', (e) => {
+    premuto = true;
+    mostra(vicino(e.clientX));
+  });
+  svg.addEventListener('pointermove', (e) => {
+    if (premuto || e.pointerType === 'mouse') mostra(vicino(e.clientX));
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach((t) => svg.addEventListener(t, () => { premuto = false; }));
   box.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault();
       mostra(Math.max(0, Math.min(punti.length - 1, attuale + (e.key === 'ArrowLeft' ? -1 : 1))));
     }
   });
-  mostra(iPb);
+  mostra(scelto !== null && scelto >= 0 && scelto < punti.length ? scelto : iPb);
 }
 
 /* ---------- pezzi in comune tra scheda, pagina del personale e pagina di un tempo ---------- */
@@ -556,11 +567,22 @@ function strumentiScheda(a, k) {
 
 /* ---------- pagina di un personale: il personale con tutti i dati, l'onda e tutte le gare su quella distanza ---------- */
 
+/** Data in forma confrontabile ("2023-07-02"), qualunque sia il formato in cui arriva ("2023-7-2", "02/07/2023"). */
+function dataOrdinabile(d) {
+  const t = String(d ?? '').trim();
+  let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  m = t.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/);
+  if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  return t;
+}
+const perData = (x, y) => (dataOrdinabile(x.d) < dataOrdinabile(y.d) ? -1 : dataOrdinabile(x.d) > dataOrdinabile(y.d) ? 1 : 0);
+// (ogni ordine mostra sempre tutte le gare: cambia solo da quale si parte)
 const ORDINI = {
-  recenti: { nome: 'Più recenti', fn: (x, y) => (y.d ?? '').localeCompare(x.d ?? '') },
-  vecchie: { nome: 'Meno recenti', fn: (x, y) => (x.d ?? '').localeCompare(y.d ?? '') },
-  veloci: { nome: 'Più veloci', fn: (x, y) => (x.t ?? Infinity) - (y.t ?? Infinity) || (y.d ?? '').localeCompare(x.d ?? '') },
-  lente: { nome: 'Più lente', fn: (x, y) => (y.t ?? -1) - (x.t ?? -1) || (y.d ?? '').localeCompare(x.d ?? '') },
+  recenti: { nome: 'Più recenti', fn: (x, y) => perData(y, x) },
+  vecchie: { nome: 'Meno recenti', fn: (x, y) => perData(x, y) },
+  veloci: { nome: 'Più veloci', fn: (x, y) => (x.t ?? Infinity) - (y.t ?? Infinity) || perData(y, x) },
+  lente: { nome: 'Più lente', fn: (x, y) => (y.t ?? -1) - (x.t ?? -1) || perData(y, x) },
 };
 
 export async function vistaPersonale(k, c, vScelta) {
@@ -583,7 +605,8 @@ export async function vistaPersonale(k, c, vScelta) {
   const disegnaPagina = (aggiornamento = false) => {
     const ordine = ORDINI[memoria('ordine-gare-atleta')] ? memoria('ordine-gare-atleta') : 'recenti';
     const elenco = [...tempi].sort(ORDINI[ordine].fn);
-    const puntiOnda = tempi.filter((x) => x.t).sort((x, y) => (x.d ?? '').localeCompare(y.d ?? ''));
+    const puntiOnda = tempi.filter((x) => x.t).sort(perData);
+    const scelto = ondaScelta ? puntiOnda.findIndex((x) => idPrestazione(x) === ondaScelta) : -1;
     disegna(`
       ${barraTop({ indietro: true })}
       <main class="pagina">
@@ -601,8 +624,8 @@ export async function vistaPersonale(k, c, vScelta) {
             ${graficoOnda(puntiOnda)}
           </div>` : '<div class="vuoto"><strong>Nessun tempo</strong>In questa vasca non ci sono ancora tempi.</div>'}
         <section class="sezione">
-          <div class="sezione-testa">
-            <h2 class="sezione-titolo">Tutte le gare</h2>
+          <div class="sezione-testa" data-elenco-gare>
+            <h2 class="sezione-titolo">Tutte le gare <span class="nota" style="text-transform:none;letter-spacing:0">${elenco.length}</span></h2>
             <select class="scegli-ordine" data-ordine aria-label="Ordina le gare">
               ${Object.entries(ORDINI).map(([x, o]) => `<option value="${x}" ${x === ordine ? 'selected' : ''}>${o.nome}</option>`).join('')}
             </select>
@@ -633,14 +656,29 @@ export async function vistaPersonale(k, c, vScelta) {
       ${tabBar('atleti')}`, (el) => {
       const boxPb = el.querySelector('[data-pb]');
       if (pb && boxPb) riempiDettaglio(boxPb, pb);
-      collegaOnda(el, puntiOnda);
+      collegaOnda(el, puntiOnda, { scelto, quandoCambia: (i) => { ondaScelta = idPrestazione(puntiOnda[i]); } });
       el.querySelector('[data-ordine]').addEventListener('change', (e) => {
         memoria('ordine-gare-atleta', e.currentTarget.value);
         disegnaPagina(true);
+        // Si torna all'inizio dell'elenco, che ora parte dalla gara giusta.
+        document.querySelector('[data-elenco-gare]')?.scrollIntoView({ block: 'start' });
       });
     }, { aggiornamento });
   };
+  let ondaScelta = null;
   disegnaPagina();
+  // Se dalla rete arriva una scheda più nuova (per esempio lo storico di tutte le gare), si ridisegna con quella.
+  const fresco = (e) => {
+    if (!qui()) {
+      window.removeEventListener('cloro:fresco', fresco);
+      return;
+    }
+    if ([`atleta:${k}`, `italia:${k}`, `storico:${k}`].includes(e.detail.chiave)) {
+      window.removeEventListener('cloro:fresco', fresco);
+      vistaPersonale(k, c, vScelta);
+    }
+  };
+  window.addEventListener('cloro:fresco', fresco);
 }
 
 /* ---------- pagina di una prestazione ---------- */

@@ -441,6 +441,8 @@ p { margin: 0; }
   font-size: 13px;
 }
 .segmento[aria-selected='true'] { background: var(--linea); color: var(--testo); font-weight: 800; }
+/* Segmenti fatti di collegamenti (per esempio "Vasca 25 m / Vasca 50 m" nella pagina di un personale): centrati, senza sottolineatura */
+a.segmento { display: flex; align-items: center; justify-content: center; text-align: center; text-decoration: none; }
 @media (max-width: 350px) { .segmento { font-size: 12px; padding: 0 3px; } }
 
 .live {
@@ -1268,6 +1270,7 @@ a.personale { text-decoration: none; }
   color: var(--testo);
 }
 .gare-distanza .voce-storico { text-decoration: none; }
+.badge-master { margin-left: 6px; vertical-align: 2px; background: transparent; color: var(--tenue-2); border: 1px solid var(--tenue); font-size: 10px; }
 
 .storico { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .storico a {
