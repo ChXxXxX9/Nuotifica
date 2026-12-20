@@ -88,7 +88,7 @@ let aperta = null;
  * Un foglio dal basso: titolo fermo in alto, testo che scorre, pulsanti sempre in vista.
  * `pulsanti`: [{ testo, secondario, azione }] (ogni pulsante chiude il foglio, poi fa la sua azione).
  */
-function apriFoglio(titolo, testo, pulsanti = [{ testo: 'Ho capito' }], { quandoChiuso } = {}) {
+export function apriFoglio(titolo, testo, pulsanti = [{ testo: 'Ho capito' }], { quandoChiuso } = {}) {
   // Un foglio alla volta: da una spiegazione si può aprirne un'altra (per esempio dall'indice nella squadra).
   aperta?.chiudi();
   const finestra = document.createElement('dialog');
@@ -128,6 +128,7 @@ function apriFoglio(titolo, testo, pulsanti = [{ testo: 'Ho capito' }], { quando
   const corpo = finestra.querySelector('.foglio-info-corpo');
   corpo.scrollTop = 0;
   corpo.focus({ preventScroll: true });
+  return finestra;
 }
 
 function apri(id) {

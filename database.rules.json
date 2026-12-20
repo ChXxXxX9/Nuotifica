@@ -42,6 +42,16 @@
       "$squadra": {
         ".read": "auth != null"
       }
+    },
+    "sqg": {
+      "$squadra": {
+        ".read": "auth != null"
+      }
+    },
+    "sqgi": {
+      "$squadra": {
+        ".read": "auth != null"
+      }
     }
   }
 }

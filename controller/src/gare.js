@@ -27,7 +27,7 @@ import { REGOLE_BASE, codiciAtleta } from './categorie.js';
 import {
   migraRicerca, scrittureRicerca, scrittureNoti, chiaveSquadra,
 } from './ricerca.js';
-import { leggiAtletaItalia } from './dati-italia.js';
+import { leggiAtletaItalia, rigaGaraSquadra } from './dati-italia.js';
 
 export const MAX_NUOVE_SEDI = 2;
 const GIORNI_ELENCO = 400;
@@ -729,6 +729,7 @@ export async function aggiornaGare({
   const primatiToccati = new Set();
   const staffette = [];
   const staffetteNuove = [];
+  const gareSquadre = [];
   let scritture = [];
 
   for (const { g, s } of daLeggere) {
@@ -900,6 +901,19 @@ export async function aggiornaGare({
         if (prima) staffetteNuove.push({ squadra: r.societa, nome: r.gara.breve ?? r.gara.codice, t: r.ms });
       }
     }
+    // Gare individuali: nella pagina della squadra dell'atleta ("Ultime gare"), con quanto serve per riaprirle.
+    for (const { riga: r, uscita } of righeNuove) {
+      if (r.gara.staffetta || !uscita.k || !uscita.t || !r.societa) continue;
+      gareSquadre.push({
+        squadra: r.societa,
+        gara: g.id,
+        info: g,
+        voce: rigaGaraSquadra({
+          g: g.id, z: s.piscina ?? '', k: uscita.k, n: uscita.n, y: uscita.y, c: r.gara.codice,
+          cat: slug(r.categoria) || 'categoria', sx: r.sesso, t: uscita.t, d: r.data ?? g.dal, v: g.vasca,
+        }),
+      });
+    }
     // Avvisi solo per le sedi già lette in passato (niente notifiche per i risultati vecchi), e mai per le gare
     // finite prima di oggi (per esempio quelle recuperate dopo una pausa: sarebbero notifiche in ritardo).
     stime[tipo] = (stime[tipo] ?? 0) + documenti.size + 1 + atleti.size + toccati.size;
@@ -1016,7 +1030,7 @@ export async function aggiornaGare({
     }
   }
   return {
-    sedi: daLeggere.length, gare: garaToccata.size, atleti: tuttiAtleti.size, nuoviTempi: nuoviTempi.length, ...conteggi, staffette,
+    sedi: daLeggere.length, gare: garaToccata.size, atleti: tuttiAtleti.size, nuoviTempi: nuoviTempi.length, ...conteggi, staffette, gareSquadre,
     toccate: [...garaToccata], stime,
   };
 }

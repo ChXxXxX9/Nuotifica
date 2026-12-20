@@ -279,6 +279,19 @@ function squadreDemo() {
   return cacheSquadre;
 }
 
+function righeGareSquadra(id) {
+  const slug = (x) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const righe = [];
+  for (const [k, a] of Object.entries(DEMO.atleti)) {
+    if (!a.s || slug(a.s) !== id) continue;
+    for (const v of a.r ?? []) {
+      if (!v.t || !v.g || String(v.i ?? '').startsWith('storia') || String(v.c).includes('x')) continue;
+      righe.push([v.g, '', k, a.n, a.y ?? '', v.c, v.ci ?? '', a.sx, v.t, v.d, v.v].join('|'));
+    }
+  }
+  return righe;
+}
+
 export function creaBackendDemo() {
   const parametri = new URLSearchParams(location.search);
   let utente = parametri.has('ospite') ? null : {
@@ -398,6 +411,16 @@ export function creaBackendDemo() {
     },
     async leggiSquadraItalia() { await pausa(60); return null; },
     async leggiStaffetteSquadra() { await pausa(40); return []; },
+    // Anteprima: le gare individuali dalle schede di esempio (solo quelle lette in diretta, non lo storico).
+    async leggiGareSquadra(id) {
+      await pausa(40);
+      const ids = new Set(righeGareSquadra(id).map((x) => x.split('|')[0]));
+      return Object.fromEntries(DEMO.elenco.filter((g) => ids.has(g.id)).map((g) => [g.id, [g.nome, g.luogo, g.dal, g.al].join('|')]));
+    },
+    async leggiGaraSquadra(id, g) {
+      await pausa(60);
+      return righeGareSquadra(id).filter((x) => x.split('|')[0] === g);
+    },
     // Anteprima: il riassunto si costruisce dalle squadre di esempio, come lo fa il controllore.
     async leggiRiassuntoSquadra(id) {
       await pausa(40);

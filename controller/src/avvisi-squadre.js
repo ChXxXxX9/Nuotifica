@@ -5,6 +5,7 @@ import { stessaSquadra } from './gare.js';
 import { tokensAttivi, senzaToken } from './invio.js';
 import { formatta } from './tempi.js';
 import { eNascosto } from './nascosti.js';
+import { chiaveGaraSquadra, rigaInfoGaraSquadra } from './dati-italia.js';
 
 export const NOTIFICHE_BASE = ['pb', 'staffette'];
 const MAX_PER_PERSONA = 2;
@@ -115,16 +116,33 @@ const impronta = (t) => {
 };
 
 /**
- * Staffette nelle pagine delle squadre (Realtime Database, sqr/{squadra}/{impronta}):
- * "gara|sesso|vasca|tempo|data|id gara|categoria". `staffette`: { squadra (nome scritto nella gara), voce }.
+ * Staffette e gare individuali nelle pagine delle squadre (Realtime Database):
+ * sqr/{squadra}/{impronta} "gara|sesso|vasca|tempo|data|id gara|categoria" (`staffette`: { squadra, voce });
+ * sqg/{squadra}/{gara}/{impronta} rigaGaraSquadra e sqgi/{squadra}/{gara} rigaInfoGaraSquadra
+ * (`risultati`: { squadra, gara, voce, info: { nome, luogo, dal, al } }, per "Ultime gare").
+ * `squadra` è il nome scritto nella gara.
  */
-export async function salvaStaffette({ db, rtdb, staffette }) {
-  if (!staffette?.length || !rtdb) return 0;
+export async function salvaStaffette({
+  db, rtdb, staffette = [], risultati = [],
+}) {
+  if ((!staffette?.length && !risultati?.length) || !rtdb) return 0;
   const elenco = Object.entries((await db.leggi('meta/squadre'))?.squadre ?? {}).map(([id, riga]) => [id, String(riga).split('|')[0]]);
+  // (lo stesso nome torna in tante righe: si cerca una volta sola)
+  const giaTrovate = new Map();
+  const squadraDi = (nome) => {
+    if (!giaTrovate.has(nome)) giaTrovate.set(nome, trovaSquadra(nome, elenco));
+    return giaTrovate.get(nome);
+  };
   const voci = {};
-  for (const x of staffette) {
-    const id = trovaSquadra(x.squadra, elenco);
+  for (const x of staffette ?? []) {
+    const id = squadraDi(x.squadra);
     if (id) voci[`sqr/${id}/${impronta(x.voce)}`] = x.voce;
+  }
+  for (const x of risultati ?? []) {
+    const id = squadraDi(x.squadra);
+    if (!id || !x.gara) continue;
+    voci[`sqg/${id}/${chiaveGaraSquadra(x.gara)}/${impronta(x.voce)}`] = x.voce;
+    if (x.info) voci[`sqgi/${id}/${chiaveGaraSquadra(x.gara)}`] = rigaInfoGaraSquadra(x.info);
   }
   await rtdb.aggiorna(voci);
   return Object.keys(voci).length;

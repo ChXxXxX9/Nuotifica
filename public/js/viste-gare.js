@@ -1106,7 +1106,9 @@ export async function vistaGara(id) {
       : gara.fonte === 'italia' || gara.soloClassifica === true || cat.tutte === true || v === 'classifica' ? 'classifica' : 'batterie';
     let sede = sedeDi();
     const atletaCercato = parametriHash().get('a');
-    if (sediGara.length && !sede && !atletaCercato) {
+    // Una staffetta da aprire (dalla pagina della squadra) va cercata come un atleta: nel suo concentramento.
+    const staffettaCercata = !cercatoFatto && Boolean(cercato.rt);
+    if (sediGara.length && !sede && !atletaCercato && !staffettaCercata) {
       paginaConcentramenti(cat, e);
       return;
     }
@@ -1126,8 +1128,9 @@ export async function vistaGara(id) {
       if (!qui() || scelta().cat.id !== cat.id) return;
     }
     if (sediGara.length && !sede) {
-      // Da una scheda atleta (a): il concentramento dove ha gareggiato.
-      const suo = docs.find((d) => d?.eventi?.some((ev) => ev.b?.some((b) => b.r?.some((r) => r.k === atletaCercato))))?.sede;
+      // Da una scheda atleta (a) o da una staffetta (rt): il concentramento dove ha gareggiato.
+      const trovato = atletaCercato ? (r) => r.k === atletaCercato : eCercato;
+      const suo = docs.find((d) => d?.eventi?.some((ev) => (!e || !staffettaCercata || ev.c === e) && ev.b?.some((b) => b.r?.some(trovato))))?.sede;
       if (!suo || !sediGara.includes(suo)) {
         paginaConcentramenti(cat, e);
         return;
@@ -1203,7 +1206,9 @@ export async function vistaGara(id) {
     const q0 = parametriHash();
     const e = q0.get('e');
     const sx = q0.get('sx');
-    const possibili = categorie.filter((c) => (!e || !c.gare || c.gare.includes(e)) && (!sx || !c.sx || c.sx === sx || c.sx === 'X'));
+    // (c.gare: [{ c: codice, n, conta }])
+    const haGara = (c) => !e || !c.gare?.length || c.gare.some((x) => (x?.c ?? x) === e);
+    const possibili = categorie.filter((c) => haGara(c) && (!sx || !c.sx || c.sx === sx || c.sx === 'X'));
     for (const c of possibili.slice(0, 12)) {
       // eslint-disable-next-line no-await-in-loop
       const docs = await Promise.all(c.docs.map((d) => leggiCategoriaCache(id, d, durata).catch(() => null)));

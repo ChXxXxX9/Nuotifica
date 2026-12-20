@@ -474,6 +474,9 @@ export async function creaBackendFirebase(config, { conAccesso = false } = {}) {
 
     /** Staffette di una squadra da tutte le gare lette (Realtime Database): voci "gara|sesso|vasca|tempo|data|gara|categoria". */
     leggiStaffetteSquadra: (id) => avvolgi(async () => Object.values(await leggiRtdb(`sqr/${id}`, {}, { veloce: true }) ?? {})),
+    // Gare individuali degli atleti della squadra: prima solo l'elenco delle gare, poi una gara quando si apre.
+    leggiGareSquadra: (id) => avvolgi(async () => (await leggiRtdb(`sqgi/${id}`)) ?? {}),
+    leggiGaraSquadra: (id, g) => avvolgi(async () => Object.values(await leggiRtdb(`sqg/${id}/${g}`) ?? {})),
 
     /** Segui una squadra scegliendo le notifiche ("tempi", "pb", "staffette"); o cambia le notifiche. */
     seguiSquadra: (uid, id, notifiche) => avvolgi(() => F.updateDoc(

@@ -6,6 +6,7 @@ import {
 import { punti } from './punti.js';
 import { eNascosto, NOME_NASCOSTO } from './nascosti.js';
 import { comeData } from './firestore.js';
+import { rigaGaraSquadra } from './dati-italia.js';
 import { stagione, leggiPrimato } from './gare.js';
 import { scrittureRicerca, scrittureNoti, leggiNotiTutti } from './ricerca.js';
 import { stessaCitta } from './toscana.js';
@@ -200,16 +201,21 @@ export async function aggiornaNazionali({
       && (!stato.prove[g.id] || ora - Date.parse(stato.prove[g.id]) > ORE_RIPROVA * 3_600_000))
     .sort((a, b) => Number(Boolean(b.risultati)) - Number(Boolean(a.risultati)) || b.al.localeCompare(a.al))
     .slice(0, MAX_GARE_PER_GIRO);
-  const esito = { lette: 0, atleti: 0, staffette: [] };
+  const esito = {
+    lette: 0, atleti: 0, staffette: [], gareSquadre: [],
+  };
   for (const g of daFare) {
     if (!puoScrivere()) break;
     stato.prove[g.id] = adesso;
     scritte = true;
     try {
-      const { atleti: n, staffette } = await leggiGaraNazionale({ db, g, chiedi, adesso, log });
+      const { atleti: n, staffette, gareSquadre } = await leggiGaraNazionale({
+        db, g, chiedi, adesso, log,
+      });
       esito.lette++;
       esito.atleti += n;
       esito.staffette.push(...staffette);
+      esito.gareSquadre.push(...gareSquadre);
       stato.fatte[g.id] = adesso;
       delete stato.prove[g.id];
     } catch (e) {
@@ -260,6 +266,7 @@ async function leggiGaraNazionale({
   }
   const vasca = evento.vasca ?? g.vasca ?? 25;
   const staffette = [];
+  const gareSquadre = [];
   const lazio = /lazio/i.test(evento.comitato);
   const regione = nomeProprio(evento.comitato.replace(/comitato\s+regionale\s*/i, '').trim()) || null;
 
@@ -335,6 +342,17 @@ async function leggiGaraNazionale({
       }
       uscita.push(riga);
       conta++;
+      // Gare individuali: nella pagina della squadra dell'atleta ("Ultime gare").
+      if (k && r.ms && r.societa && !c.gara.staffetta) {
+        gareSquadre.push({
+          squadra: r.societa,
+          gara: g.id,
+          info: g,
+          voce: rigaGaraSquadra({
+            g: g.id, z: '', k, n: r.nome, y: r.anno, c: c.gara.codice, cat: idCat, sx: c.sesso, t: r.ms, d: g.al, v: vasca,
+          }),
+        });
+      }
       if (k && (r.ms || r.stato) && (noti.has(k) || lazio)) {
         if (!atleti.has(k)) atleti.set(k, { n: r.nome, y: r.anno, s: r.societa, sx: c.sesso, naz: r.naz, risultati: [] });
         const voce = {
@@ -402,6 +420,6 @@ async function leggiGaraNazionale({
   g.conta = conta;
   g.regione = regione;
   log(`Gara ${g.nome} (${g.luogo}): ${evento.classifiche.length} classifiche, ${conta} righe, ${atleti.size} schede, ${staffette.length} staffette.`);
-  return { atleti: atleti.size, staffette };
+  return { atleti: atleti.size, staffette, gareSquadre };
 }
 

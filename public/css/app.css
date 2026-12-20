@@ -1970,6 +1970,23 @@ label.bottone { cursor: pointer; }
 .scelte-notifiche legend { padding: 0 6px; font-size: 13px; color: var(--tenue); font-weight: 700; }
 .scelte-notifiche label { display: flex; align-items: center; gap: 10px; font-size: 15px; }
 .scelte-notifiche input { width: 20px; height: 20px; accent-color: var(--cloro); }
+/* Pagina della squadra: menu delle sezioni e ultime gare */
+.menu-squadra { margin-top: 16px; }
+.pagina-squadra .sezione-testa .titolo-pagina { font-size: 24px; }
+.foglio-info .scelte-notifiche { margin-top: 12px; }
+.ultime-gare .riga-ultima { grid-template-columns: 1fr auto; }
+.ultime-gare .riga-ultima::after { content: '›'; font-size: 22px; color: var(--tenue); transition: transform 0.2s; align-self: center; }
+.ultime-gare li.aperta > .riga-ultima::after { transform: rotate(90deg); }
+.sede-ultime { margin: 12px 0 4px; font-size: 12px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; color: var(--tenue); }
+.atleti-gara { list-style: none; margin: 6px 0 10px; padding: 0; display: grid; gap: 8px; }
+.atleti-gara > li { padding: 10px 12px; border-radius: 12px; background: var(--piastrella-2); border: 1px solid var(--linea); }
+.ultime-gare > li > .atleti-gara, .ultime-gare > li > .sede-ultime, .ultime-gare > li > p { margin-left: 10px; margin-right: 10px; }
+.chi-gara { display: flex; align-items: baseline; gap: 8px; color: var(--testo); text-decoration: none; }
+.chi-gara b { font-weight: 800; }
+.chi-gara small { color: var(--tenue); font-size: 12px; font-weight: 600; }
+.nuotate { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; }
+.nuotate a { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; color: var(--testo); text-decoration: none; border-top: 1px solid var(--linea); font-size: 14px; }
+.nuotate a b { font-family: var(--titoli); font-weight: 700; color: var(--cloro-testo); }
 
 /* Tasto "i" e foglio con la spiegazione */
 .tasto-info { display: inline-grid; place-items: center; width: 30px; height: 30px; margin: -6px 0 -6px 2px; padding: 0; border: 0;

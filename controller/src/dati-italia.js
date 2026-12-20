@@ -8,6 +8,9 @@
 //   a/{chiave}/f             id dell'atleta nella fonte (per lo storico)
 //   sqx/{squadra}            riassunto della squadra (componenti, migliori di sempre, punti di sempre): vedi riassuntoSquadra
 //   sqr/{squadra}/{impronta} staffette dalle gare lette: "gara|sesso|vasca|tempo|data|id gara|categoria"
+//   sqg/{squadra}/{gara}/{impronta} gare individuali dei suoi atleti, dalle gare lette ("Ultime gare"):
+//                            "id gara|sede|chiave|nome|anno|evento|categoria|sesso|tempo|data|vasca"
+//   sqgi/{squadra}/{gara}     le gare di sqg, per l'elenco: "nome|luogo|dal|al"
 //   st/{chiave}              storico gara per gara degli atleti seguiti: { agg, g: { gara: "vasca|tempo|data|luogo|evento~…" } }
 //   ann/s{stagione}          Indice annata: { "vasca|gara|sesso|anno": "media dei 10 migliori|quanti" }
 //   c/{nome}~{chiave}        "chiave|nome|anno|società|regione"
@@ -251,3 +254,26 @@ export function leggiStagioneSquadra(d) {
     t: Object.fromEntries(Object.entries(d.t ?? {}).map(([kt, testo]) => [kt, String(testo).split('~').filter((r) => r && !r.endsWith('|p'))])),
   };
 }
+
+/** Una gara individuale di un atleta, per la pagina della sua squadra (sqg). */
+export const rigaGaraSquadra = (x) => [x.g, x.z, x.k, x.n, x.y, x.c, x.cat, x.sx, x.t, x.d, x.v].map((v) => pulisci(v)).join('|');
+
+export function leggiRigaGaraSquadra(riga) {
+  const [g, z, k, n, y, c, cat, sx, t, d, v] = String(riga ?? '').split('|');
+  return {
+    g, z, k, n, y: Number(y) || null, c, cat, sx, t: Number(t) || null, d, v: Number(v) || null,
+  };
+}
+
+/** Una gara nell'elenco delle "Ultime gare" della squadra (sqgi). */
+export const rigaInfoGaraSquadra = (g) => [g.nome, g.luogo, g.dal, g.al].map((v) => pulisci(v)).join('|');
+
+export function leggiInfoGaraSquadra(riga) {
+  const [nome, luogo, dal, al] = String(riga ?? '').split('|');
+  return {
+    nome, luogo, dal, al: al || dal,
+  };
+}
+
+/** La gara come chiave del Realtime Database (niente . # $ [ ] /). */
+export const chiaveGaraSquadra = (g) => String(g ?? '').replace(/[.#$[\]/]/g, '_');

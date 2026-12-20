@@ -379,8 +379,13 @@ async function principale() {
     });
     stimeGare = esito.stime ?? {};
     delete esito.stime;
-    if (esito.staffette?.length) await salvaStaffette({ db, rtdb, staffette: esito.staffette });
+    if (esito.staffette?.length || esito.gareSquadre?.length) {
+      await salvaStaffette({
+        db, rtdb, staffette: esito.staffette, risultati: esito.gareSquadre,
+      }).catch((e) => console.log(`Pagine delle squadre non aggiornate: ${e.message}`));
+    }
     delete esito.staffette;
+    delete esito.gareSquadre;
     toccate = esito.toccate ?? [];
     delete esito.toccate;
     if (!esito.saltato) console.log(`Gare: ${JSON.stringify(esito)}`);
@@ -476,8 +481,13 @@ async function principale() {
       db, fonti, scarica, adesso,
       puoScrivere: () => giaScritte + db.conta.scritture < TETTO_SCRITTURE - 2_000,
     });
-    if (esito.staffette?.length) await salvaStaffette({ db, rtdb, staffette: esito.staffette });
+    if (esito.staffette?.length || esito.gareSquadre?.length) {
+      await salvaStaffette({
+        db, rtdb, staffette: esito.staffette, risultati: esito.gareSquadre,
+      }).catch((e) => console.log(`Pagine delle squadre non aggiornate: ${e.message}`));
+    }
     delete esito.staffette;
+    delete esito.gareSquadre;
     if (!esito.saltato) console.log(`Italia: ${JSON.stringify(esito)}`);
     if (process.env.GITHUB_ACTIONS && esito.lette) {
       console.log(`::notice title=Italia::gare lette ${esito.lette}, schede aggiornate ${esito.atleti}`);

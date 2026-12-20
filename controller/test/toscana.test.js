@@ -175,6 +175,10 @@ test('Toscana nel giro delle gare: Lazio in pausa, primo giro senza notifiche, p
   assert.equal(due.nuoviTempi, 1);
   assert.equal(inviati.length, 1);
   assert.ok(db.docs.get(`atleti/${chiave}`).r.some((x) => x.t === 38_200 && x.g === 'n900'));
+  // Le gare individuali vanno anche nella pagina della squadra ("Ultime gare"), con quanto serve per riaprirle.
+  const { leggiRigaGaraSquadra } = await import('../src/dati-italia.js');
+  const sue = due.gareSquadre.filter((x) => x.squadra === 'NUOTO PROVA').map((x) => ({ ...x, r: leggiRigaGaraSquadra(x.voce) }));
+  assert.ok(sue.some((x) => x.gara === 'n900' && x.r.k === chiave && x.r.t === 38_200 && x.r.c && x.r.cat && x.r.sx === 'F'));
   // Con il tetto del giorno della Toscana già raggiunto non si scrive niente.
   extra += `${riga('5a Gara 50 Rana Esordienti A Femmine', '')}${riga('1)', 'VIOLA ELENA', '2016', 'NUOTO PROVA', '44.00 7,0')}`;
   const tre = await aggiornaGare({
@@ -620,4 +624,30 @@ test('Notifiche: un tempo porta alla gara (categoria, gara, atleta aperto); un p
   // Senza gara (vecchi avvisi): la scheda dell'atleta.
   const vecchio = messaggioTempo({ n: 'Mario Rossi' }, { k: 'rossi-mario-2010', t: 62_340, gara: { codice: '100SL', breve: '100 SL' } }, { nome: 'X' }, 'https://x.app');
   assert.equal(vecchio.url, 'https://x.app/#/atleta/rossi-mario-2010');
+});
+
+test('Pagine delle squadre: staffette e gare individuali sotto la squadra giusta', async () => {
+  const { salvaStaffette } = await import('../src/avvisi-squadre.js');
+  const { rigaGaraSquadra } = await import('../src/dati-italia.js');
+  const db = dbFinto();
+  db.docs.set('meta/squadre', { squadre: { 'nuoto-prova': 'Nuoto Prova|3|10|2026|12' } });
+  const scritte = {};
+  const rtdb = { async aggiorna(voci) { Object.assign(scritte, voci); return Object.keys(voci).length; } };
+  const voce = rigaGaraSquadra({
+    g: 'l2026.x', z: 'Piscina A', k: 'rossi-mario-2010', n: 'Mario Rossi', y: 2010, c: '100SL', cat: 'ragazzi-maschi', sx: 'M', t: 62_340, d: '2026-12-13', v: 25,
+  });
+  const n = await salvaStaffette({
+    db,
+    rtdb,
+    staffette: [{ squadra: 'NUOTO PROVA', voce: '4x50SL|M|25|123000|2026-12-13|l2026.x|Ragazzi maschi' }],
+    risultati: [{
+      squadra: 'Nuoto Prova', gara: 'l2026.x', voce, info: { nome: 'Trofeo | Prova', luogo: 'Roma', dal: '2026-12-13', al: '2026-12-14' },
+    }],
+  });
+  assert.equal(n, 3);
+  assert.equal(scritte['sqgi/nuoto-prova/l2026_x'], 'Trofeo   Prova|Roma|2026-12-13|2026-12-14');
+  const chiavi = Object.keys(scritte);
+  assert.ok(chiavi.some((x) => x.startsWith('sqr/nuoto-prova/')));
+  assert.ok(chiavi.some((x) => x.startsWith('sqg/nuoto-prova/l2026_x/')));
+  assert.equal(scritte[chiavi.find((x) => x.startsWith('sqg/'))], voce);
 });
