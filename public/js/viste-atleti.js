@@ -2,7 +2,7 @@
 import {
   stato, api, esc, barraTop, tabBar, disegna, caricamento, paginaErrore, ICONE, conCache, giaInCache,
   percorso, memoria, avviso, conAttesa, eNascosto, fuoriRicerca,
-  linkDiCloro, parametriHash,
+  linkDiCloro, parametriHash, seArrivaFresco,
 } from './nucleo.js';
 import {
   tempo, nomeGara, ordineGara, giorno, iniziali, differenza, codici, stagioneCorrente, stagioneDi, nomeStagione,
@@ -585,7 +585,7 @@ const ORDINI = {
   lente: { nome: 'Più lente', fn: (x, y) => (y.t ?? -1) - (x.t ?? -1) || perData(y, x) },
 };
 
-export async function vistaPersonale(k, c, vScelta) {
+export async function vistaPersonale(k, c, vScelta, { aggiornamento = false } = {}) {
   const base = `atleta/${encodeURIComponent(k)}/gara/`;
   const qui = () => percorso().startsWith(base) || percorso().startsWith(`atleta/${k}/gara/`);
   const a = await caricaAtleta(k, qui);
@@ -666,19 +666,9 @@ export async function vistaPersonale(k, c, vScelta) {
     }, { aggiornamento });
   };
   let ondaScelta = null;
-  disegnaPagina();
+  disegnaPagina(aggiornamento);
   // Se dalla rete arriva una scheda più nuova (per esempio lo storico di tutte le gare), si ridisegna con quella.
-  const fresco = (e) => {
-    if (!qui()) {
-      window.removeEventListener('cloro:fresco', fresco);
-      return;
-    }
-    if ([`atleta:${k}`, `italia:${k}`, `storico:${k}`].includes(e.detail.chiave)) {
-      window.removeEventListener('cloro:fresco', fresco);
-      vistaPersonale(k, c, vScelta);
-    }
-  };
-  window.addEventListener('cloro:fresco', fresco);
+  seArrivaFresco([`atleta:${k}`, `italia:${k}`, `storico:${k}`], qui, () => vistaPersonale(k, c, vScelta, { aggiornamento: true }));
 }
 
 /* ---------- pagina di una prestazione ---------- */
@@ -709,8 +699,11 @@ export async function vistaPrestazione(k, id) {
     ${tabBar('atleti')}`, (el) => riempiDettaglio(el.querySelector('[data-tempo]'), x));
 }
 
-export async function vistaAtleta(k) {
-  const qui = () => percorso() === `atleta/${encodeURIComponent(k)}` || percorso() === `atleta/${k}`;
+let ultimaScheda = 0;
+export async function vistaAtleta(k, { aggiornamento: daFresco = false } = {}) {
+  // (una alla volta: se arriva la versione più nuova, quella di prima non ridisegna più sopra)
+  const mia = ++ultimaScheda;
+  const qui = () => mia === ultimaScheda && (percorso() === `atleta/${encodeURIComponent(k)}` || percorso() === `atleta/${k}`);
   if (!giaInCache(`atleta:${k}`)) caricamento('Apro la scheda…');
   // I riferimenti dell'Indice Cloro e le etichette dei tempi limite arrivano insieme alla scheda, non dopo.
   const rifIndice = riferimentiIndice().catch(() => null);
@@ -723,18 +716,8 @@ export async function vistaAtleta(k) {
     return;
   }
   if (!qui()) return;
-  // Se dalla rete arriva una scheda più nuova di quella salvata sul telefono, si ridisegna.
-  const fresco = (e) => {
-    if (!qui()) {
-      window.removeEventListener('cloro:fresco', fresco);
-      return;
-    }
-    if ([`atleta:${k}`, `italia:${k}`, `storico:${k}`].includes(e.detail.chiave)) {
-      window.removeEventListener('cloro:fresco', fresco);
-      vistaAtleta(k);
-    }
-  };
-  window.addEventListener('cloro:fresco', fresco);
+  // Se dalla rete arriva una scheda più nuova di quella salvata sul telefono, si ridisegna (restando dove si era).
+  seArrivaFresco([`atleta:${k}`, `italia:${k}`, `storico:${k}`, 'indice-rif'], qui, () => vistaAtleta(k, { aggiornamento: true }));
   if (eNascosto(k)) {
     disegna(`${barraTop({ indietro: true })}<main class="pagina"><h1 class="titolo-pagina">Scheda non disponibile</h1><p class="intro">Questa scheda è stata tolta su richiesta.</p></main>${tabBar('atleti')}`);
     return;
@@ -966,7 +949,7 @@ export async function vistaAtleta(k) {
     }));
   }
 
-  disegnaScheda();
+  disegnaScheda({ aggiornamento: daFresco });
   leggiLimiti().then((x) => {
     limiti = x;
     if (!qui() || !x.length) return;

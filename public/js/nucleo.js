@@ -50,6 +50,33 @@ export const api = new Proxy({}, {
   get: (_, nome) => async (...argomenti) => (await promessaBackend)[nome](...argomenti),
 });
 
+/* ---------- il dito sullo schermo ---------- */
+
+// Se una pagina si ridisegna mentre il dito è giù, quello che si stava toccando sparisce e il tocco si perde.
+// I ridisegni che partono da soli (dati nuovi dalla rete) aspettano che il dito si alzi e che il tocco sia arrivato.
+let ditoGiu = false;
+const dopoIlDito = new Set();
+const svuotaAttese = () => {
+  if (ditoGiu) return;
+  const lavori = [...dopoIlDito];
+  dopoIlDito.clear();
+  lavori.forEach((fn) => fn());
+};
+const alzaDito = () => {
+  ditoGiu = false;
+  if (dopoIlDito.size) setTimeout(svuotaAttese, 350);
+};
+window.addEventListener('touchstart', () => { ditoGiu = true; }, { capture: true, passive: true });
+['touchend', 'touchcancel'].forEach((tipo) => window.addEventListener(tipo, (e) => {
+  if (!e.touches.length) alzaDito();
+}, { capture: true, passive: true }));
+
+/** Esegue `fn` subito, o appena il dito si alza dallo schermo (la stessa `fn` una volta sola). */
+export function senzaDito(fn) {
+  if (ditoGiu) dopoIlDito.add(fn);
+  else fn();
+}
+
 /**
  * Legge un dato una volta per un po' (le pagine si riaprono subito). `carica` riceve una funzione
  * da chiamare se, dopo aver risposto con la copia salvata sul telefono, arriva un dato più fresco:
@@ -62,7 +89,7 @@ export async function conCache(chiave, carica, { durata = 60_000 } = {}) {
   if (inCorsoCache.has(chiave)) return inCorsoCache.get(chiave);
   const fresco = (valore) => {
     stato.cache.set(chiave, { valore, quando: Date.now() });
-    window.dispatchEvent(new CustomEvent('cloro:fresco', { detail: { chiave } }));
+    senzaDito(() => window.dispatchEvent(new CustomEvent('cloro:fresco', { detail: { chiave } })));
   };
   const promessa = (async () => {
     try {
@@ -77,6 +104,20 @@ export async function conCache(chiave, carica, { durata = 60_000 } = {}) {
   return promessa;
 }
 export const giaInCache = (chiave) => stato.cache.get(chiave)?.valore;
+
+/**
+ * La pagina è stata disegnata con la copia sul telefono: se dalla rete arriva una versione più nuova di una di
+ * queste `chiavi`, si ridisegna (una volta: la pagina ridisegnata si rimette in ascolto da sola). `qui` dice se
+ * la pagina è ancora quella.
+ */
+export function seArrivaFresco(chiavi, qui, ridisegna) {
+  const fresco = (e) => {
+    if (qui() && !chiavi.includes(e.detail.chiave)) return;
+    window.removeEventListener('cloro:fresco', fresco);
+    if (qui()) ridisegna();
+  };
+  window.addEventListener('cloro:fresco', fresco);
+}
 
 /* ---------- utilità ---------- */
 
@@ -290,6 +331,8 @@ export function disegna(html, collega, { classeBody = '', aggiornamento = false,
     document.body.className = classeBody;
     document.documentElement.classList.remove('istantanea');
     radice.innerHTML = html;
+    // (tolto l'elemento toccato, l'evento "dito alzato" non arriva più)
+    alzaDito();
     radice.querySelector('[data-azione="indietro"]')?.addEventListener('click', () => {
       // Arrivati da una notifica non c'è una pagina precedente nell'app.
       if (stato.passi > 0) history.back();

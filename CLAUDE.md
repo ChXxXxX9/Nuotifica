@@ -83,6 +83,7 @@ cd public && python3 -m http.server 8777
   - `js/app.js`: router su `#/…` e aggiornamenti dell'app.
   - `js/nucleo.js`: stato, cache (`conCache`), `disegna`, `api`.
   - `js/backend-firebase.js` e `js/backend-demo.js`: lettura dei dati, veri o di esempio.
+  - `js/copie.js`: copie sul telefono dei documenti di Firestore. Le pagine già viste si aprono da lì subito, senza aspettare che Firebase confermi l'accesso; la versione fresca arriva dopo (evento `cloro:fresco`) e la pagina si ridisegna restando dov'era. Uscendo dall'account si cancellano.
   - Viste: `viste-gare.js`, `viste-atleti.js`, `viste-squadre.js`, `viste-brema.js` e le altre `viste-*.js`.
   - `js/testi-legali.js`: testi legali. Si toccano solo come detto sopra.
 - **`strumenti/`**: impacchettamento e impronte dei file per il service worker.

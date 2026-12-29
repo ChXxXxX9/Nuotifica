@@ -2,6 +2,7 @@
 // e "Quanto vale questo tempo?".
 import {
   stato, api, esc, barraTop, tabBar, disegna, caricamento, paginaErrore, conCache, percorso, memoria, avviso, conAttesa, eNascosto,
+  seArrivaFresco,
 } from './nucleo.js';
 import {
   tempo, nomeGara, giorno, quando, stagioneCorrente, nomeStagione, stagioneDi, differenza, valePerLimite, testoPeriodoLimite,
@@ -381,7 +382,7 @@ export async function vistaClassifiche() {
 /* ---------- tempi limite ---------- */
 
 export async function leggiLimiti() {
-  return conCache('limiti', () => api.leggiLimitiPubblicati(), { durata: 300_000 });
+  return conCache('limiti', (fresco) => api.leggiLimitiPubblicati(fresco), { durata: 300_000 });
 }
 
 /** I limiti che l'utente segue (se non ha scelto, tutti). */
@@ -422,9 +423,9 @@ export function rispettoAlLimite(t, limite) {
   return { tipo: t - limite <= 500 ? 'quasi' : 'manca', diff: t - limite };
 }
 
-export async function vistaLimiti() {
+export async function vistaLimiti({ aggiornamento: daFresco = false } = {}) {
   const qui = () => percorso() === 'limiti';
-  caricamento('Carico i tempi limite…', { tab: '' });
+  if (!daFresco) caricamento('Carico i tempi limite…', { tab: '' });
   let limiti;
   try {
     limiti = await leggiLimiti();
@@ -467,7 +468,8 @@ export async function vistaLimiti() {
       }));
     }, { aggiornamento });
   };
-  ridisegna();
+  ridisegna(daFresco);
+  seArrivaFresco(['limiti'], qui, () => vistaLimiti({ aggiornamento: true }));
 }
 
 /** Il tempo limite che vale per un atleta in una gara (il più preciso: anno, poi categoria, poi "tutti"): la sua colonna. */
@@ -488,9 +490,11 @@ export function qualificati(righe, l, { c, sx, cat }) {
     && (!(l.dal || l.al) || valePerLimite(l, r.d)));
 }
 
-export async function vistaLimite(id) {
-  const qui = () => percorso() === `limiti/${id}`;
-  caricamento('Apro i tempi limite…', { tab: '' });
+let ultimoLimite = 0;
+export async function vistaLimite(id, { aggiornamento: daFresco = false } = {}) {
+  const mia = ++ultimoLimite;
+  const qui = () => mia === ultimoLimite && percorso() === `limiti/${id}`;
+  if (!daFresco) caricamento('Apro i tempi limite…', { tab: '' });
   let limiti;
   try {
     limiti = await leggiLimiti();
@@ -498,7 +502,13 @@ export async function vistaLimite(id) {
     if (qui()) paginaErrore(err, { tab: '' });
     return;
   }
-  const l = limiti.find((x) => x.id === id);
+  let l = limiti.find((x) => x.id === id);
+  if (!l) {
+    // Appena pubblicato (per esempio aperto dalla notifica): la copia sul telefono non lo ha ancora.
+    limiti = await api.leggiLimitiPubblicati(null, { conCopia: false }).catch(() => limiti);
+    stato.cache.set('limiti', { valore: limiti, quando: Date.now() });
+    l = limiti.find((x) => x.id === id);
+  }
   if (!qui()) return;
   if (!l) {
     disegna(`${barraTop({ indietro: true })}<main class="pagina"><h1 class="titolo-pagina">Tempi limite non trovati</h1><p class="intro">Torna all'<a href="#/limiti">elenco</a>.</p></main>${tabBar('')}`);
@@ -686,7 +696,8 @@ export async function vistaLimite(id) {
       }));
     }, { aggiornamento });
   };
-  ridisegna();
+  ridisegna(daFresco);
+  seArrivaFresco(['limiti'], qui, () => vistaLimite(id, { aggiornamento: true }));
   if (seguiti.length) {
     schede = await Promise.all(seguiti.map((k) => leggiAtleta(k).catch(() => null)));
     if (qui()) ridisegna(true);

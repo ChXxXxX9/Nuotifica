@@ -5,7 +5,7 @@ import {
 import {
   stato, api, backendCaricato, modoDemo, pocoMovimento, esc, memoria, dispositivo, percorso,
   avviso, mostraErrore, conAttesa, ICONE, tessera, barraTop, tabBar, piede, disegna, caricamento,
-  paginaErrore, conCache, radice, deveInstallare, impostaNascosti, eNascosto, BETA, giaInCache,
+  paginaErrore, conCache, radice, deveInstallare, impostaNascosti, eNascosto, BETA, giaInCache, senzaDito,
 } from './nucleo.js';
 import {
   tempo, nomeGara, periodo, quando, inCorso, iniziali, giorno, oggi, stagioneCorrente,
@@ -18,7 +18,7 @@ import { applicaTema, temaScelto } from './tema.js';
 import {
   vistaAtleti, vistaAtleta, vistaPersonale, vistaPrestazione, leggiSeguiti, leggiAtleta, seguiAtleta,
 } from './viste-atleti.js';
-import { forseBenvenuto, novitaToscana } from './benvenuto.js';
+import { novitaToscana } from './novita.js';
 import { avvisoNuovoIndice, avvisoRecord } from './spiegazioni.js';
 import {
   vistaSoloApp, gestisciTrasloco,
@@ -34,7 +34,6 @@ import { vistaRecord, recordNuovi } from './viste-record.js';
 import { bannerBrema } from './banner-brema.js';
 import { leggiRecord } from './etichette-limiti.js';
 
-const DATA_TRASLOCO = Date.parse('2026-11-16T00:00:00+01:00');
 // Quando è andato online il nuovo Indice Cloro: chi aveva già un account vede una volta l'avviso "Nuovo Indice Cloro".
 const DATA_INDICE_NUOVO = Date.parse('2026-11-29T08:00:00+01:00');
 const AVVISO_INDICE = 'indice3';
@@ -59,7 +58,7 @@ function forseAvvisoToscana(creato) {
   if (!uid || !stato.profilo || giaVisto(AVVISO_TOSCANA, uid)) return;
   if (creato && creato >= DATA_TOSCANA) return;
   setTimeout(() => {
-    if (document.querySelector('.benvenuto, .novita, dialog[open]')) return;
+    if (document.querySelector('.novita, dialog[open]')) return;
     novitaToscana({
       quandoVisto: () => segnaAvvisoVisto(AVVISO_TOSCANA, uid),
       apriGare: () => {
@@ -80,7 +79,7 @@ function forseAvvisoRecord(creato) {
     return;
   }
   setTimeout(() => {
-    if (document.querySelector('.benvenuto, dialog[open]')) return;
+    if (document.querySelector('dialog[open]')) return;
     avvisoRecord({ quandoVisto: () => segnaAvvisoVisto(AVVISO_RECORD, uid) });
   }, 900);
 }
@@ -100,8 +99,8 @@ function forseAvvisoIndice(creato) {
     return;
   }
   setTimeout(() => {
-    // Mai sopra un'altra finestra (il benvenuto, una spiegazione): ci si riprova la prossima volta.
-    if (document.querySelector('.benvenuto, dialog[open]')) return;
+    // Mai sopra un'altra finestra (per esempio una spiegazione): ci si riprova la prossima volta.
+    if (document.querySelector('dialog[open]')) return;
     avvisoNuovoIndice({
       quandoVisto: () => {
         memoria('visti-avvisi', [...new Set([...(memoria('visti-avvisi') ?? []), `${AVVISO_INDICE}:${uid}`])]);
@@ -805,7 +804,7 @@ function rigaSeguito(a) {
     </li>`;
 }
 
-async function vistaPerTe() {
+async function vistaPerTe({ aggiornamento: daFresco = false } = {}) {
   const d = dispositivo();
   const p = stato.profilo;
   const mancaPush = !memoria('token') && (d.pushPossibile || d.ios);
@@ -879,6 +878,8 @@ async function vistaPerTe() {
       </section>`;
   };
 
+  // (l'elenco delle gare può essere arrivato mentre si guardava un'altra pagina)
+  stato.gare = giaInCache('gare') ?? stato.gare;
   const scrollA = stato.scrollHome ?? 0;
   stato.scrollHome = 0;
   const ridisegna = (aggiornamento = false) => disegna(`
@@ -920,7 +921,7 @@ async function vistaPerTe() {
     }));
   }, { aggiornamento, scrollA });
 
-  ridisegna();
+  ridisegna(daFresco);
   salvaIstantanea();
 
   // Dati freschi al massimo ogni 20 secondi. Ogni parte si aggiorna appena arriva (senza aspettare le altre).
@@ -929,16 +930,19 @@ async function vistaPerTe() {
   const firma = () => `${improntaPosts(stato.posts)}#${JSON.stringify(stato.gare)}#${JSON.stringify(stato.seguitiDati)}#${stato.statoSito?.ultimoControllo?.getTime?.() ?? ''}`;
   let ultimaFirma = firma();
   let attesa = null;
+  const seCambiata = () => {
+    if (percorso() !== '') return;
+    const ora = firma();
+    if (ora === ultimaFirma && radice.querySelector('.elenco, .vuoto')) return;
+    ultimaFirma = ora;
+    ridisegna(true);
+    // Copia e istantanea insieme: all'apertura dopo si parte da questi dati, non da quelli di prima.
+    salvaCopia();
+    salvaIstantanea();
+  };
   const aggiorna = () => {
     clearTimeout(attesa);
-    attesa = setTimeout(() => {
-      if (percorso() !== '') return;
-      const ora = firma();
-      if (ora === ultimaFirma && radice.querySelector('.elenco, .vuoto')) return;
-      ultimaFirma = ora;
-      ridisegna(true);
-      salvaIstantanea();
-    }, 60);
+    attesa = setTimeout(() => senzaDito(seCambiata), 60);
   };
   // Atleti seguiti: sono le letture più pesanti (scheda, tutta Italia, storico). Se c'è la copia di ieri
   // si mostrano quelli e si aggiornano dopo il resto, così non rallentano avvisi e gare.
@@ -954,7 +958,7 @@ async function vistaPerTe() {
   salvaCopia();
   if (!seguitiSubito) quandoLibero(() => seguiti().then(salvaCopia).catch(() => {}), 800);
   // Record nuovi (riquadro "Record" della Home): quando il telefono è libero, una lettura ogni 10 minuti.
-  quandoLibero(() => leggiRecord().then((d) => { if (recordNuovi(d) && percorso() === '') ridisegna(true); }).catch(() => {}), 1500);
+  quandoLibero(() => leggiRecord().then((d) => { if (recordNuovi(d)) senzaDito(() => { if (percorso() === '') ridisegna(true); }); }).catch(() => {}), 1500);
   // Quando il telefono è libero si preparano le schede degli atleti seguiti: aprirle sarà immediato.
   if (!stato.precaricati) {
     stato.precaricati = true;
@@ -1112,7 +1116,7 @@ function disegnaPost(post, { aggiornamento = false } = {}) {
 
 /* ---------- navigazione ---------- */
 
-async function mostra() {
+async function mostra({ aggiornamento = false } = {}) {
   const p = percorso();
   let m;
 
@@ -1142,22 +1146,27 @@ async function mostra() {
     stato.configCaricata = true;
     quandoLibero(() => {
       api.leggiCategorie().then((r) => impostaRegoleCategorie(r)).catch(() => {});
-      api.leggiNascosti().then((d) => impostaNascosti(d)).catch(() => {});
+      api.leggiNascosti().then((d) => {
+        const ora = { h: d?.h ?? [], r: d?.r ?? [] };
+        const prima = memoria('nascosti');
+        const cambiati = Boolean(prima) && JSON.stringify(ora) !== JSON.stringify(prima);
+        impostaNascosti(ora);
+        memoria('nascosti', ora);
+        if (cambiati && /^($|atleta\/|gara\/)/.test(percorso())) senzaDito(() => mostra({ aggiornamento: true }));
+      }).catch(() => {});
     });
   }
   if (stato.admin === undefined) {
     stato.admin = false;
     quandoLibero(() => eAdmin().then((si) => {
       stato.admin = si;
-      if (si && ['', 'impostazioni'].includes(percorso())) mostra();
+      if (si) senzaDito(() => { if (['', 'impostazioni'].includes(percorso())) mostra({ aggiornamento: true }); });
     }), 2500);
   }
 
-  // Chi usava già Nuotifica (account creato prima del trasloco) vede l'animazione anche sul nuovo indirizzo.
-  const creato = stato.profilo.creato?.toMillis?.() ?? (stato.profilo.creato?.seconds ? stato.profilo.creato.seconds * 1000 : null);
-  forseBenvenuto({ giaUtente: Boolean(creato && creato < DATA_TRASLOCO) });
   if (!stato.avvisoIndiceProvato) {
     stato.avvisoIndiceProvato = true;
+    const creato = stato.profilo.creato?.toMillis?.() ?? (stato.profilo.creato?.seconds ? stato.profilo.creato.seconds * 1000 : null);
     forseAvvisoIndice(creato);
   }
 
@@ -1187,7 +1196,7 @@ async function mostra() {
   if ((m = p.match(/^limiti\/(.+)$/))) return vistaLimite(decodeURIComponent(m[1]));
   if (p === 'quanto-vale') return vistaQuantoVale();
   if ((m = p.match(/^squadra\/(.+)$/))) return vistaSquadra(decodeURIComponent(m[1]));
-  return vistaPerTe();
+  return vistaPerTe({ aggiornamento });
 }
 export { mostra };
 
@@ -1199,7 +1208,7 @@ async function aggiornaProfiloInSilenzio() {
     stato.profilo = fresco;
     stato.aggiornatoIl = 0;
     salvaCopia();
-    if (!fresco || percorso() === '') mostra();
+    senzaDito(() => { if (!stato.profilo || percorso() === '') mostra({ aggiornamento: true }); });
   } catch { /* si riprova alla prossima apertura */ }
 }
 
@@ -1225,25 +1234,28 @@ async function avvia() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && percorso() === '' && stato.profilo) {
       stato.aggiornatoIl = 0;
-      vistaPerTe();
+      vistaPerTe({ aggiornamento: true });
     }
   });
 
   // "Per te" si apre con le copie salvate sul telefono; quando dalla rete arriva qualcosa di più nuovo
   // (gare o atleti seguiti) si ridisegna, una volta sola anche se arrivano più novità insieme.
   let attesaFresco = null;
+  const homeFresca = () => {
+    if (percorso() !== '') return;
+    stato.aggiornatoIl = 0;
+    vistaPerTe({ aggiornamento: true });
+  };
   window.addEventListener('cloro:fresco', (e) => {
     const c = e.detail.chiave;
-    if (percorso() !== '' || !stato.profilo || !(c === 'gare' || c.startsWith('atleta:'))) return;
+    if (percorso() !== '' || !stato.profilo || !(c === 'gare' || c === 'indice-rif' || c.startsWith('atleta:'))) return;
     clearTimeout(attesaFresco);
-    attesaFresco = setTimeout(() => {
-      if (percorso() !== '') return;
-      stato.aggiornatoIl = 0;
-      vistaPerTe();
-    }, 250);
+    attesaFresco = setTimeout(() => senzaDito(homeFresca), 250);
   });
 
-  // 1) Se abbiamo una copia dell'ultima volta, l'app si apre subito con quella.
+  // 1) Se abbiamo una copia dell'ultima volta, l'app si apre subito con quella. Le pagine ora si aprono subito dalle
+  // copie sul telefono: gli atleti nascosti (solo impronte) si sanno da prima, senza aspettare la rete.
+  impostaNascosti(memoria('nascosti'));
   const copia = modoDemo ? null : leggiCopia();
   if (copia) {
     stato.utente = copia.utente;
@@ -1340,7 +1352,7 @@ function aggiornamentiApp() {
   const avevaVersione = Boolean(navigator.serviceWorker.controller);
   ['pointerdown', 'keydown'].forEach((t) => window.addEventListener(t, () => { toccato = true; }, { once: true, capture: true }));
   // (non si ricarica mentre si scrive o con una finestra aperta)
-  const sicuro = () => !document.querySelector('dialog[open], .benvenuto, .novita')
+  const sicuro = () => !document.querySelector('dialog[open], .novita')
     && ![...document.querySelectorAll('textarea, input:not([type=search]):not([type=checkbox]):not([type=radio]):not([type=hidden])')]
       .some((x) => x.value && x.value !== x.defaultValue)
     && !percorso().startsWith('admin');

@@ -7,7 +7,7 @@ import {
 } from './indice-cloro.js';
 
 /** Riferimenti per la stagione in corso (null se non ci sono). */
-export const riferimentiIndice = () => conCache('indice-rif', async () => (await api.leggiRiferimentiIndice?.()) ?? null, { durata: 3_600_000 });
+export const riferimentiIndice = () => conCache('indice-rif', async (fresco) => (await api.leggiRiferimentiIndice?.(fresco)) ?? null, { durata: 3_600_000 });
 
 /** I bonus età da usare per la stagione `st`: quelli del documento, o quelli di quella stagione conclusa. */
 export async function bonusIndice(rif, st) {

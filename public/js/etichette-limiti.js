@@ -47,7 +47,7 @@ export async function preparaEtichette() {
   await Promise.all([
     (async () => {
       try {
-        const limiti = await conCache('limiti', () => api.leggiLimitiPubblicati(), { durata: 300_000 });
+        const limiti = await conCache('limiti', (fresco) => api.leggiLimitiPubblicati(fresco), { durata: 300_000 });
         conEtichetta = (limiti ?? []).filter((l) => String(l.etichetta ?? '').trim());
       } catch { /* senza etichette */ }
     })(),

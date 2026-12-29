@@ -1,6 +1,9 @@
 // Collegamento a Firebase (Auth, Firestore, Cloud Messaging) con l'SDK ufficiale dal CDN di Google.
 import { impronta } from './impronta.js';
 import { scomprimiTesto } from './scomprimi.js';
+import {
+  COPIE, leggiCopia, salvaCopia, sfoltisciCopie, cancellaCopie, inTesto,
+} from './copie.js';
 
 const V = '12.19.0';
 const CDN = `https://www.gstatic.com/firebasejs/${V}`;
@@ -32,9 +35,6 @@ function messaggioErrore(e) {
   err.code = e?.code;
   return err;
 }
-
-// Copie sul telefono delle letture dal Realtime Database (il service worker non le cancella).
-const COPIE_RTDB = 'cloro-rtdb';
 
 /**
  * `conAccesso`: sul telefono c'è la copia di chi ha già fatto l'accesso (vedi app.js). Serve solo a
@@ -123,28 +123,43 @@ export async function creaBackendFirebase(config, { conAccesso = false } = {}) {
     db = F.getFirestore(app);
   }
 
+  /** Un documento dal server; intanto si aggiorna la copia sul telefono. */
+  async function dalServer(percorso) {
+    const snap = await F.getDocFromServer(F.doc(db, ...percorso));
+    salvaCopia(percorso, snap.exists() ? snap.data() : null);
+    return snap;
+  }
+
   /**
-   * Legge un documento: se c'è la copia sul telefono risponde subito con quella e intanto chiede
-   * la versione fresca; se è diversa la passa a `fresco`. Senza copia aspetta la rete.
+   * Legge un documento (`percorso`: elenco di pezzi, per esempio ['atleti', k]): se c'è la copia sul telefono
+   * risponde subito con quella, senza aspettare l'accesso, e intanto chiede la versione fresca; se è diversa la
+   * passa a `fresco`. Senza copia aspetta la rete. `ancheVuoto`: risponde subito anche "non esiste" (null), per
+   * i documenti che spesso mancano (la scheda del Lazio di un atleta di un'altra regione).
    */
-  async function leggiVeloce(rif, trasforma, fresco) {
+  async function leggiVeloce(percorso, trasforma, fresco, { ancheVuoto = false } = {}) {
     const dati = (snap) => (snap.exists() ? trasforma(snap) : null);
     let copia;
-    try {
-      copia = dati(await F.getDocFromCache(rif));
-    } catch { /* niente copia */ }
-    const dallaRete = F.getDocFromServer(rif).then(dati);
-    if (copia !== undefined && copia !== null) {
+    const nostra = await leggiCopia(percorso);
+    if (nostra) {
+      copia = trasforma({ id: percorso[percorso.length - 1], data: () => nostra });
+    } else if (nostra === undefined) {
+      try {
+        // Le copie di prima (memoria interna di Firestore).
+        copia = dati(await F.getDocFromCache(F.doc(db, ...percorso)));
+      } catch { /* niente copia */ }
+    }
+    const dallaRete = dalServer(percorso).then(dati);
+    if ((copia !== undefined && copia !== null) || (nostra === null && ancheVuoto)) {
       dallaRete.then((nuovo) => {
-        if (fresco && JSON.stringify(nuovo) !== JSON.stringify(copia)) fresco(nuovo);
+        if (fresco && inTesto(nuovo) !== inTesto(copia ?? null)) fresco(nuovo);
       }).catch(() => {});
-      return copia;
+      return copia ?? null;
     }
     try {
       return await dallaRete;
     } catch (e) {
       // Offline o rete lenta: ultima possibilità, la lettura normale (usa la copia se c'è).
-      return dati(await F.getDoc(rif).catch(() => { throw e; }));
+      return dati(await F.getDoc(F.doc(db, ...percorso)).catch(() => { throw e; }));
     }
   }
 
@@ -220,13 +235,13 @@ export async function creaBackendFirebase(config, { conAccesso = false } = {}) {
       if (!r.ok) throw Object.assign(new Error(`rete ${r.status}`), { code: 'unavailable' });
       const dati = await r.json();
       if (veloce && 'caches' in window) {
-        caches.open(COPIE_RTDB).then((c) => c.put(chiaveCopia, new Response(JSON.stringify(dati)))).catch(() => {});
+        caches.open(COPIE).then((c) => c.put(chiaveCopia, new Response(JSON.stringify(dati)))).catch(() => {});
       }
       return dati;
     };
     if (veloce && 'caches' in window) {
       try {
-        const copia = await (await (await caches.open(COPIE_RTDB)).match(chiaveCopia))?.json();
+        const copia = await (await (await caches.open(COPIE)).match(chiaveCopia))?.json();
         if (copia !== undefined) {
           (async () => {
             if (ancoraBuona && await ancoraBuona(copia).catch(() => false)) return;
@@ -284,7 +299,13 @@ export async function creaBackendFirebase(config, { conAccesso = false } = {}) {
 
     seguiAccesso(callback) {
       return A.onAuthStateChanged(auth, (u) => {
-        if (!u) preparaGoogle();
+        if (u) {
+          setTimeout(sfoltisciCopie, 15_000);
+        } else {
+          // I dati si vedono solo con l'accesso: senza, via anche le copie.
+          cancellaCopie();
+          preparaGoogle();
+        }
         try {
           if (!performance.getEntriesByName('cloro:accesso').length) performance.mark('cloro:accesso');
         } catch { /* misura facoltativa */ }
@@ -337,7 +358,7 @@ export async function creaBackendFirebase(config, { conAccesso = false } = {}) {
 
     esci: async () => {
       // I dati si vedono solo con l'accesso: uscendo si tolgono anche le copie sul telefono.
-      if ('caches' in window) await caches.delete(COPIE_RTDB).catch(() => {});
+      await cancellaCopie();
       return A.signOut(auth);
     },
 
@@ -393,7 +414,7 @@ export async function creaBackendFirebase(config, { conAccesso = false } = {}) {
     leggiAvvisi: (settori, fresco) => avvolgi(async () => {
       // Prima la copia sul telefono (subito), poi la versione fresca arriva a `fresco`.
       const daCopia = await leggiVeloce(
-        F.doc(db, 'meta', 'avvisi'),
+        ['meta', 'avvisi'],
         (s) => (s.data().posts ?? []).map((p) => postDaDati(p, p.id)),
         fresco,
       ).catch(() => null);
@@ -419,7 +440,7 @@ export async function creaBackendFirebase(config, { conAccesso = false } = {}) {
         const perId = new Map([...ultimi.italia, ...ultimi.diretta].map((g) => [g.id, g]));
         return [...perId.values()].sort((a, b) => (b.dal ?? '').localeCompare(a.dal ?? '') || a.nome.localeCompare(b.nome));
       };
-      const leggiElenco = (id, chiave) => leggiVeloce(F.doc(db, 'meta', id), (s) => {
+      const leggiElenco = (id, chiave) => leggiVeloce(['meta', id], (s) => {
         // Il banner della Coppa Brema viaggia con l'elenco delle gare in diretta (nessuna lettura in più).
         if (id === 'gare-diretta') bannerBrema = s.data().brema ?? null;
         return s.data().gare ?? [];
@@ -433,23 +454,23 @@ export async function creaBackendFirebase(config, { conAccesso = false } = {}) {
       return unisci();
     }),
 
-    leggiGara: (id, fresco) => avvolgi(() => leggiVeloce(F.doc(db, 'gare', id), (s) => ({ id, ...s.data() }), fresco)),
+    leggiGara: (id, fresco) => avvolgi(() => leggiVeloce(['gare', id], (s) => ({ id, ...s.data() }), fresco)),
 
-    leggiCategoria: (id, doc, fresco) => avvolgi(() => leggiVeloce(F.doc(db, 'gare', id, 'categorie', doc), (s) => s.data(), fresco)),
+    leggiCategoria: (id, doc, fresco) => avvolgi(() => leggiVeloce(['gare', id, 'categorie', doc], (s) => s.data(), fresco)),
 
     /** Gara e categoria lette dal server, senza la copia sul telefono (tasto Aggiorna e aggiornamento in diretta). */
     leggiGaraRete: (id) => avvolgi(async () => {
-      const snap = await F.getDocFromServer(F.doc(db, 'gare', id));
+      const snap = await dalServer(['gare', id]);
       return snap.exists() ? { id, ...snap.data() } : null;
     }),
     leggiCategoriaRete: (id, doc) => avvolgi(async () => {
-      const snap = await F.getDocFromServer(F.doc(db, 'gare', id, 'categorie', doc));
+      const snap = await dalServer(['gare', id, 'categorie', doc]);
       return snap.exists() ? snap.data() : null;
     }),
 
-    leggiAtleta: (k, fresco) => avvolgi(() => leggiVeloce(F.doc(db, 'atleti', k), (s) => s.data(), fresco)),
+    leggiAtleta: (k, fresco) => avvolgi(() => leggiVeloce(['atleti', k], (s) => s.data(), fresco, { ancheVuoto: true })),
 
-    leggiIndice: (lettera) => avvolgi(async () => (await leggiVeloce(F.doc(db, 'indici', lettera), (s) => s.data().l ?? [])) ?? []),
+    leggiIndice: (lettera) => avvolgi(async () => (await leggiVeloce(['indici', lettera], (s) => s.data().l ?? [])) ?? []),
 
     /** Un atleta di tutta Italia: i migliori di ogni stagione (Realtime Database). */
     leggiAtletaItalia: (k, fresco) => avvolgi(() => leggiRtdb(`a/${k}`, {}, { veloce: true, fresco })),
@@ -497,10 +518,11 @@ export async function creaBackendFirebase(config, { conAccesso = false } = {}) {
     leggiAnnate: (st) => avvolgi(() => leggiRtdb(`ann/s${st}`)),
 
     /**
-     * Riferimenti del nuovo Indice Cloro (ic/rif, circa 9 KB, solo numeri). Sul telefono c'è una copia: si
-     * controlla la versione (ic/v, pochi byte) al massimo una volta al giorno e si riscarica solo se è cambiata.
+     * Riferimenti del nuovo Indice Cloro (ic/rif, circa 9 KB, solo numeri). Sul telefono c'è una copia, usata
+     * subito: la versione (ic/v, pochi byte) si controlla dopo, al massimo una volta al giorno, e si riscarica solo
+     * se è cambiata (allora arriva a `fresco`).
      */
-    leggiRiferimentiIndice: () => avvolgi(async () => {
+    leggiRiferimentiIndice: (fresco) => avvolgi(async () => {
       const oggi = new Date().toISOString().slice(0, 10);
       let copia = null;
       try {
@@ -512,23 +534,22 @@ export async function creaBackendFirebase(config, { conAccesso = false } = {}) {
         } catch { /* archiviazione piena o non disponibile */ }
       };
       if (copia?.doc && copia.controllato === oggi) return copia.doc;
-      try {
+      /** Il documento nuovo, o null se la copia va ancora bene. */
+      const controlla = async () => {
         const v = await leggiRtdb('ic/v');
         if (copia?.doc && v && v === copia.v) {
           salva({ ...copia, controllato: oggi });
-          return copia.doc;
+          return null;
         }
         const testo = await leggiRtdb('ic/rif');
         const doc = typeof testo === 'string' ? JSON.parse(testo) : testo;
-        if (doc?.G) {
-          salva({ v, doc, controllato: oggi });
-          return doc;
-        }
-        return copia?.doc ?? null;
-      } catch (err) {
-        if (copia?.doc) return copia.doc;
-        throw err;
-      }
+        if (!doc?.G) return null;
+        salva({ v, doc, controllato: oggi });
+        return doc;
+      };
+      if (!copia?.doc) return controlla();
+      controlla().then((nuovo) => { if (nuovo) fresco?.(nuovo); }).catch(() => {});
+      return copia.doc;
     }),
 
     /** Bonus età di una stagione conclusa per il nuovo Indice Cloro (ic/b/s{stagione}), legati alla versione dei riferimenti. */
@@ -559,15 +580,15 @@ export async function creaBackendFirebase(config, { conAccesso = false } = {}) {
     chiediStorico: (k) => F.setDoc(F.doc(db, 'richiesteStorico', k), { creato: F.serverTimestamp() }).catch(() => null),
 
     /** Pezzo dell'indice di ricerca: atleti con una parola del nome che inizia con queste due lettere. */
-    leggiRicerca: (prefisso) => avvolgi(async () => (await leggiVeloce(F.doc(db, 'ricerca', prefisso), (s) => s.data().l ?? [])) ?? []),
+    leggiRicerca: (prefisso) => avvolgi(async () => (await leggiVeloce(['ricerca', prefisso], (s) => s.data().l ?? [])) ?? []),
 
-    leggiSquadre: (fresco) => avvolgi(async () => (await leggiVeloce(F.doc(db, 'meta', 'squadre'), (s) => s.data().squadre ?? {}, fresco)) ?? {}),
+    leggiSquadre: (fresco) => avvolgi(async () => (await leggiVeloce(['meta', 'squadre'], (s) => s.data().squadre ?? {}, fresco)) ?? {}),
 
-    leggiSquadra: (id, fresco) => avvolgi(() => leggiVeloce(F.doc(db, 'squadre', id), (s) => ({ id, ...s.data() }), fresco)),
+    leggiSquadra: (id, fresco) => avvolgi(() => leggiVeloce(['squadre', id], (s) => ({ id, ...s.data() }), fresco, { ancheVuoto: true })),
 
-    leggiStagioneSquadra: (id, st) => avvolgi(() => leggiVeloce(F.doc(db, 'squadre', id, 'stagioni', String(st)), (s) => s.data())),
+    leggiStagioneSquadra: (id, st) => avvolgi(() => leggiVeloce(['squadre', id, 'stagioni', String(st)], (s) => s.data())),
 
-    leggiTesto: (id) => avvolgi(() => leggiVeloce(F.doc(db, 'testi', id), (s) => s.data())),
+    leggiTesto: (id) => avvolgi(() => leggiVeloce(['testi', id], (s) => s.data())),
 
     /* ---------- consigli e admin ---------- */
 
@@ -816,7 +837,7 @@ export async function creaBackendFirebase(config, { conAccesso = false } = {}) {
      */
     /** `nascosto(k)`: se un atleta della copia sul telefono è stato nascosto nel frattempo, la copia si rifà. */
     leggiClassifica: (id, fresco, { nascosto } = {}) => avvolgi(async () => {
-      if (!suRichiesta(id)) return leggiVeloce(F.doc(db, 'classifiche', id), (s) => s.data(), fresco);
+      if (!suRichiesta(id)) return leggiVeloce(['classifiche', id], (s) => s.data(), fresco);
       // Una classifica pesa fino a 600 KB: la copia sul telefono si riscarica solo se la sua data è cambiata.
       return comeClassifica(await leggiRtdb(`cl/${id}`, {}, {
         veloce: true,
@@ -839,7 +860,7 @@ export async function creaBackendFirebase(config, { conAccesso = false } = {}) {
     /** Lettura senza copia locale (per vedere se una classifica chiesta è pronta). */
     leggiClassificaRete: (id) => avvolgi(async () => {
       if (suRichiesta(id)) return comeClassifica(await leggiRtdb(`cl/${id}`));
-      const snap = await F.getDocFromServer(F.doc(db, 'classifiche', id));
+      const snap = await dalServer(['classifiche', id]);
       return snap.exists() ? snap.data() : null;
     }),
 
@@ -855,23 +876,38 @@ export async function creaBackendFirebase(config, { conAccesso = false } = {}) {
 
     salvaLimitiSeguiti: (uid, limiti) => avvolgi(() => F.updateDoc(F.doc(db, 'users', uid), { limiti, aggiornato: F.serverTimestamp() })),
 
-    /** Tempi limite pubblicati (per tutti) — l'admin li legge tutti con leggiLimiti. */
-    leggiLimitiPubblicati: () => avvolgi(async () => {
-      const snap = await F.getDocs(F.query(F.collection(db, 'limiti'), F.where('stato', 'in', ['pubblicato', 'da-notificare'])));
-      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    /**
+     * Tempi limite pubblicati (per tutti) — l'admin li legge tutti con leggiLimiti. Con la copia sul telefono si
+     * risponde subito (le schede e le gare li aspettano per le etichette); se sono cambiati arrivano a `fresco`.
+     */
+    leggiLimitiPubblicati: (fresco, { conCopia = true } = {}) => avvolgi(async () => {
+      const percorso = ['limiti-pubblicati'];
+      const copia = conCopia ? await leggiCopia(percorso) : undefined;
+      const dallaRete = (async () => {
+        const snap = await F.getDocs(F.query(F.collection(db, 'limiti'), F.where('stato', 'in', ['pubblicato', 'da-notificare'])));
+        const nuovi = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        // (senza rete Firestore risponde con quello che ha, anche niente: quello non si salva)
+        if (!snap.metadata.fromCache) salvaCopia(percorso, nuovi);
+        return { nuovi, dalServer: !snap.metadata.fromCache };
+      })();
+      if (!copia) return (await dallaRete).nuovi;
+      dallaRete.then((x) => {
+        if (fresco && x.dalServer && inTesto(x.nuovi) !== inTesto(copia)) fresco(x.nuovi);
+      }).catch(() => {});
+      return copia;
     }),
 
     /** Record in vigore e tempi da record in attesa (sezione Record): un documento solo. */
-    leggiRecord: () => avvolgi(async () => (await leggiVeloce(F.doc(db, 'record', 'attuali'), (snap) => {
+    leggiRecord: () => avvolgi(async () => (await leggiVeloce(['record', 'attuali'], (snap) => {
       const d = snap.data();
       return { r: d.r ?? [], attesa: d.attesa ?? [], aggiornato: comeData(d.aggiornato) };
-    })) ?? { r: [], attesa: [] }),
+    }, null, { ancheVuoto: true })) ?? { r: [], attesa: [] }),
 
-    leggiCategorie: () => avvolgi(async () => (await leggiVeloce(F.doc(db, 'config', 'categorie'), (s) => s.data().regole ?? null)) ?? null),
+    leggiCategorie: () => avvolgi(async () => (await leggiVeloce(['config', 'categorie'], (s) => s.data().regole ?? null)) ?? null),
 
     /** Coppa Brema: banner (dall'elenco delle gare), classifica (un documento), impostazioni dell'admin. */
     bannerBrema: () => bannerBrema,
-    leggiBrema: (fresco) => avvolgi(() => leggiVeloce(F.doc(db, 'brema', 'classifica'), (s) => ({ ...s.data(), aggiornato: comeData(s.data().aggiornato) }), fresco)),
+    leggiBrema: (fresco) => avvolgi(() => leggiVeloce(['brema', 'classifica'], (s) => ({ ...s.data(), aggiornato: comeData(s.data().aggiornato) }), fresco)),
     leggiConfigBrema: () => avvolgi(async () => {
       const snap = await F.getDocFromServer(F.doc(db, 'config', 'brema'));
       return snap.exists() ? snap.data() : null;
@@ -899,7 +935,7 @@ export async function creaBackendFirebase(config, { conAccesso = false } = {}) {
 
     leggiStato: async (fresco) => {
       try {
-        return await leggiVeloce(F.doc(db, 'meta', 'stato'), (snap) => {
+        return await leggiVeloce(['meta', 'stato'], (snap) => {
           const s = snap.data();
           return { ...s, ultimoControllo: comeData(s.ultimoControllo) };
         }, fresco);
